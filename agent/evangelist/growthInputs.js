@@ -49,7 +49,7 @@ function looksLikeBot(content) {
   return (c.match(/https?:\/\//g) || []).length > 1
 }
 
-function isNoise(author, content, noise = noisePrefixes()) {
+export function isNoise(author, content, noise = noisePrefixes()) {
   return noise.some((p) => author.startsWith(p)) || looksLikeBot(content)
 }
 

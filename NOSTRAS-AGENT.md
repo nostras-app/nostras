@@ -30,6 +30,7 @@ restart on crash):
 |---|---|
 | `nostras-agent.service` | The DM daemon (`agent/src/index.js`) |
 | `nostras-agent-evangelist.timer` | One evangelist run at ~08, 12, 16 and 20 Zurich time |
+| `nostras-agent-watcher.timer` | Help-request watcher every 5 minutes (no LLM); starts extra runs when someone needs help (`agent/README.md`) |
 
 It stays on owned hardware on purpose: it holds its own private key and a
 wallet connection (see `/home/user/Documents/claude-migration-plan.md`).

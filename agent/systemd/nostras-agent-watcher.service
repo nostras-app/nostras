@@ -1,0 +1,9 @@
+[Unit]
+Description=NOSTRAS Agent help-request watcher (one check, no LLM)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/user/Documents-LENOVO/LLMOps.Pro/NOSTR/NOSTRAS/agent
+ExecStart=/home/user/.config/nvm/versions/node/v24.14.0/bin/node /home/user/Documents-LENOVO/LLMOps.Pro/NOSTR/NOSTRAS/agent/evangelist/watcher.js
+Environment=PATH=/home/user/.config/nvm/versions/node/v24.14.0/bin:/usr/local/bin:/usr/bin:/bin:/home/user/.local/bin
+TimeoutStartSec=2min

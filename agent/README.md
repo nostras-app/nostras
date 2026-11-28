@@ -30,6 +30,7 @@ cp systemd/* ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now nostras-agent.service           # DM daemon
 systemctl --user enable --now nostras-agent-evangelist.timer  # evangelist schedule
+systemctl --user enable --now nostras-agent-watcher.timer     # help-request watcher, every 5 min
 loginctl enable-linger "$USER"   # keep user units running without a login session
 ```
 
@@ -95,6 +96,72 @@ Run one by hand: `node evangelist/tool.js checkup '{"pubkey":"<hex or npub>"}'`
 (counts toward the daily limit; set `AGENT_DRY_RUN=1` to use the dry-run
 ledger instead).
 
+## The help-request watcher
+
+Added 2026-11-28 (`evangelist/watcher.js`, `evangelist/helpQueue.js`).
+
+**Why it exists.** The check-up is worth most to someone who is stuck right
+now ("why don't my zaps arrive?"), and those people get an answer within
+minutes or move on. Scheduled runs every 4 hours are too slow for that, and
+running Claude more often would cost money on runs that find nothing. So a
+cheap watcher with no LLM looks all the time, and Claude runs only when
+there's someone to help. Every run keeps the full model, which matters when
+the job is reading people.
+
+**How it works.**
+1. A systemd timer starts `watcher.js` every 5 minutes. Each check is a short
+   process, not a long-lived subscription (long NDK relay pools go stale).
+2. It fetches the notes published since the last check from damus, primal,
+   nos.lol and nostras.app (a few hundred to a thousand per check, about
+   10 s), plus notes that mention the agent.
+3. It keeps a note only if it looks like a real person asking for help with
+   something the agent can check or answer. Categories:
+
+   | Category | Example |
+   |---|---|
+   | `zaps` | "my zaps aren't arriving", "can't receive zaps", "lightning address not working" |
+   | `dms` | "DMs aren't showing up", "can't see my messages" |
+   | `reach` | "nobody can see my notes", "my posts don't show up" |
+   | `nip05` | "my NIP-05 isn't verifying" |
+   | `client` | "which Nostr client do you recommend?" |
+   | `checkup` | a note mentioning the agent with "check" in it |
+
+   The problem pattern and the asking (a question mark, "help", "anyone
+   know", "why can't…") must be in the same sentence or next to each other,
+   and posts over 800 characters are skipped, so data posts and articles
+   that only mention zaps don't match. Known bots and link dumps are dropped
+   with the same noise filter as the other leads (`growthInputs.js`). At most
+   one queued request per author per day.
+4. Matches go to `state/help-queue.jsonl`. When there's a new one, the
+   watcher starts an evangelist run (`systemctl --user start --no-block
+   nostras-agent-evangelist.service`; systemd never runs two at once).
+5. The run's briefing lists help requests first (up to 8, at most 6 hours
+   old, not shown before). The prompt says: read the thread first and skip
+   it if someone already answered well; for zap, DM, reach or NIP-05
+   problems, run a check-up on the author and answer from the real result;
+   answer client questions honestly; skip rants, jokes and ads. Replies are
+   public, never DMs.
+
+**Limits, in code:** at most 6 watcher-started runs a day
+(`AGENT_WATCH_MAX_RUNS_PER_DAY`) and 30 minutes between them
+(`AGENT_WATCH_MIN_GAP_MIN`). Nothing is started while the agent is paused.
+Every run still has the evangelist's daily cost cap (`AGENT_DAILY_COST_USD`)
+and all of `tool.js`'s limits. A request that arrives during the gap waits
+for the next run. `AGENT_WATCH_NO_TRIGGER=1` queues without starting runs
+(for testing).
+
+**Operating.**
+
+```sh
+systemctl --user list-timers nostras-agent-watcher.timer
+journalctl --user -u nostras-agent-watcher.service -n 20 -o cat   # one JSON line per check
+systemctl --user stop nostras-agent-watcher.timer                 # stop watching
+AGENT_WATCH_NO_TRIGGER=1 node evangelist/watcher.js               # one check by hand, no run started
+```
+
+State: `state/help-queue.jsonl` (queued requests, trimmed to 3 days) and
+`state/watcher.json` (last check, runs started today).
+
 ## Talking to it
 
 DM the agent's npub from the owner's identity (e.g. in NOSTRAS):
@@ -134,6 +201,8 @@ node evangelist/tool.js checkup '{"pubkey":"<hex or npub>"}'  # read-only zap-re
 | `state/evangelist.json` | Live evangelist ledger (daily counts, zap totals, cost) |
 | `state/actions.jsonl` | Every post, reply, like, zap, check-up and article, plus failed zaps (`zap_failed`) and check-ups (`checkup_failed`) with the reason |
 | `state/evangelist-runs.jsonl` | Every evangelist run: summary, cost, BTC price |
+| `state/help-queue.jsonl` | Help requests found by the watcher |
+| `state/watcher.json` | Watcher's last check and runs started today |
 
 `state/` and `agent.env` are gitignored. Deleting `state/state.json` starts a
 fresh Claude conversation for DM tasks (and clears the pause flag).
@@ -143,7 +212,7 @@ fresh Claude conversation for DM tasks (and clears the pause flag).
 | Path | What |
 |---|---|
 | `src/` | DM daemon: identity, relays, NIP-17 inbox and replies, owner commands, Claude sessions |
-| `evangelist/` | Scheduled run, the `tool.js` the model acts through, limits, ledger, goal, wallet client, fact sheet, the check-up (`checkup.js`) |
+| `evangelist/` | Scheduled run, the `tool.js` the model acts through, limits, ledger, goal, wallet client, fact sheet, the check-up (`checkup.js`), the help-request watcher (`watcher.js`, `helpQueue.js`) |
 | `scripts/` | One-off helpers: `setup-identity.js`, `set-profile.js`, `update-profile.js` |
 | `systemd/` | Copies of the user units |
 | `hooks/` | Payment-deny hook for DM coding tasks |

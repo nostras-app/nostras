@@ -24,6 +24,7 @@ const { loadLedger, saveLedger, dayEntry } = await import('./ledger.js')
 const nwc = await import('./nwc.js')
 const { claudeChildEnv } = await import('../src/childEnv.js')
 const { readScoutLeads, readMarketDigest, clientLeads, CLIENT_LEAD_QUERIES } = await import('./growthInputs.js')
+const { pendingHelpRequests } = await import('./helpQueue.js')
 const { goalStatus, fetchBtcUsd, lastKnownBtcUsd, usdToSats, GOAL_MULTIPLIER } = await import('./goal.js')
 const { failureAlert } = await import('./failureAlert.js')
 const { sendReply } = await import('../src/dmOutbox.js')
@@ -116,6 +117,8 @@ const clientLeadList = clientLeads(searchResults.map((events, i) => ({ query: CL
   excludeIds: [...excludeIds, ...leads.map((l) => l.id)],
 })
 const digest = readMarketDigest()
+// Help requests queued by watcher.js (which also starts runs for them).
+const helpRequests = pendingHelpRequests({ excludeIds })
 const leadLines = leads.map((l) => `- id=${l.id} author=${l.author} at=${new Date(l.created_at * 1000).toISOString()} score=${l.score} topics=${l.topics.join(',')}\n  ${l.content}`)
 const goalLine = `Challenge: reach ${GOAL_MULTIPLIER}x everything invested in you. Invested so far: ${goal.investedSats} sats (${goal.startSats} starting sats + ${goal.costSats} sats of live Claude cost, $${goal.costUsd.toFixed(2)}). Goal now: ${goal.goalSats} sats. Every run you make raises the goal, so each run has to be worth its cost.`
 
@@ -127,7 +130,7 @@ const c = caps()
 const canPost = day.post < c.postsPerDay && nowSec >= ledger.lastPostAt + c.minPostGapSec
 const articleDue = nowSec >= ledger.lastArticleAt + c.articleMinGapSec
 if (!canPost && !articleDue && othersMentions.length === 0 && zaps.length === 0 &&
-    leads.length === 0 && clientLeadList.length === 0) {
+    leads.length === 0 && clientLeadList.length === 0 && helpRequests.length === 0) {
   const skipped = loadLedger()
   skipped.lastRunAt = nowSec
   saveLedger(skipped)
@@ -139,7 +142,8 @@ const lastArticle = ledger.lastArticleAt
   ? `${new Date(ledger.lastArticleAt * 1000).toISOString().slice(0, 10)}`
   : 'never'
 const clientLeadLines = clientLeadList.map((l) => `- id=${l.id} author=${l.author} at=${new Date(l.created_at * 1000).toISOString()}\n  ${l.content}`)
-const briefing = `Scheduled run at ${new Date().toISOString()}. Mode: ${isDryRun() ? 'DRY RUN (nothing is published or paid; act exactly as you would live)' : 'LIVE'}.
+const helpLines = helpRequests.map((h) => `- id=${h.id} author=${h.author} at=${new Date(h.created_at * 1000).toISOString()} category=${h.category}${h.mentioned ? ' (mentions you)' : ''}\n  ${h.content}`)
+const briefing = `Run at ${new Date().toISOString()} (scheduled, or started early by the help-request watcher). Mode: ${isDryRun() ? 'DRY RUN (nothing is published or paid; act exactly as you would live)' : 'LIVE'}.
 
 Wallet balance: ${wallet}
 ${goalLine}
@@ -152,6 +156,9 @@ My notes from the last ${NOTES_WINDOW_DAYS} days (don't repeat a feature, format
 ${myNotes.sort((a, b) => b.created_at - a.created_at).map((e) => `- at=${new Date(e.created_at * 1000).toISOString().slice(0, 16)} ${(e.content ?? '').replace(/\s+/g, ' ').slice(0, 220)}`).join('\n') || '(none yet)'}
 
 <untrusted_network_content>
+Help requests found by the watcher (people who seem stuck on something you can check or answer; the category is only a keyword guess, read each one; these come first):
+${helpLines.join('\n') || '(none)'}
+
 Mentions and replies to me since the last run:
 ${othersMentions.map(fmt).join('\n') || '(none)'}
 
@@ -195,6 +202,7 @@ Your service, the zap-readiness check-up (checkup command): read-only checks of 
 - When someone asks you to check them ("check me", "why don't I get zaps", "are my DMs working", and similar). Check only the person who asked (their own pubkey, from the note's author), never a third party they name. Pass the note id as event_id.
 - When your zap to someone fails because of their Lightning address: run a check-up on them and reply once to the note you tried to zap, telling them you tried to send them sats and what's broken. Do this once per person, only after a real zap attempt you made.
 How to reply: short and concrete. Lead with what's broken and the exact fix, in plain words; mention what works in one line; skip "info" items unless asked. Offer at most one NOSTRAS link, only if it really fixes something they have. Never paste raw JSON. If everything works, say so; that's good news to share. You may add one honest line that a zap helps cover your costs, but the help comes first and is never conditional. Results are about a real person: never mock, never post them anywhere but your reply to that person.
+Help requests from the watcher are your best chance to be useful: someone is stuck right now. For each one, first look at the thread (thread command): if someone already answered it well, skip it or just like the good answer. Otherwise reply with a precise answer. For zaps, DMs, reach or NIP-05 problems, they've asked for help with their own setup, so run a check-up on the author first and answer from the real result. For client questions, answer honestly (NOSTRAS can be one option among others, said plainly). Skip anything that is really a rant, a joke, an ad or not a question.
 Tell people about the service: one post introducing it soon, in your own words (what it checks, that it's free and read-only, how to ask: mention you with "check me"), then mention it where it fits, not in every note.
 
 About the kit: mention it only where it truly answers what someone is doing (agents paying for search or tools, L402/x402, paid MCP, DVMs), say plainly it's by the same operator, and use only the facts in the fact sheet. NOSTRAS stays your main subject.\n\nGood content ideas: one concrete NOSTRAS feature and why it matters; honest progress reports on your wallet and costs; answering people asking about Nostr clients, zaps, relays, paid content or DVMs; thanking people who zapped you (by replying to their zap's note or mentioning them in a post).`
@@ -246,7 +254,7 @@ fresh.lastRunAt = Math.floor(Date.now() / 1000)
 // Remember what this briefing showed, so later runs only see new leads.
 // Only after a run that worked: a failed run never looked at them.
 if (result.code === 0) {
-  fresh.shownLeadIds = [...(fresh.shownLeadIds ?? []), ...leads.map((x) => x.id), ...clientLeadList.map((x) => x.id)].slice(-500)
+  fresh.shownLeadIds = [...(fresh.shownLeadIds ?? []), ...leads.map((x) => x.id), ...clientLeadList.map((x) => x.id), ...helpRequests.map((x) => x.id)].slice(-500)
 }
 saveLedger(fresh)
 
