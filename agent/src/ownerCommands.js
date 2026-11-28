@@ -51,8 +51,13 @@ export function ledgerSummary() {
   const runs = readJsonl('evangelist-runs.jsonl').filter((r) => Date.parse(r.ts) >= cutoff)
   const cost = runs.reduce((s, r) => s + (r.costUsd || 0), 0)
   const lines = actions.slice(-8).map((a) => {
-    const what = a.action === 'zap' ? `zap ${a.sats} sats` : a.action
-    const text = (a.content ?? a.title ?? '').replace(/\s+/g, ' ').slice(0, 140)
+    const what =
+      a.action === 'zap'
+        ? `zap ${a.sats} sats${a.paid === false && !a.dryRun ? ' (payment failed)' : ''}`
+        : a.action === 'zap_failed'
+          ? `zap ${a.sats} sats FAILED`
+          : a.action
+    const text = (a.content ?? a.title ?? a.reason ?? a.error ?? '').replace(/\s+/g, ' ').slice(0, 140)
     return `• ${what}${a.dryRun ? ' (dry run)' : ''}${text ? `: ${text}` : ''}`
   })
   let goalLine = ''

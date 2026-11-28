@@ -265,15 +265,24 @@ switch (command) {
 
   case 'zap': {
     const sats = Math.floor(Number(args.sats))
-    if (!Number.isFinite(sats) || sats < 1) fail('sats must be a positive whole number')
-    if (sats > c.zapMaxSats) fail(`a single zap is limited to ${c.zapMaxSats} sats`)
-    if (day.zapSats + sats > c.zapSatsPerDay) fail(`daily zap budget would be exceeded (${c.zapSatsPerDay} sats)`)
-    if (ledger.lifetimeZapSats + sats > c.zapSatsLifetime) fail(`lifetime zap budget would be exceeded (${c.zapSatsLifetime} sats)`)
+    // Every refused or failed zap is logged (action "zap_failed") with its
+    // reason, so failures show up in actions.jsonl and the ledger DM, not
+    // only in the model's run summary.
+    const zapInfo = { to: args.event_id, sats }
+    const zapFail = (reason) => {
+      logAction({ action: 'zap_failed', ...zapInfo, reason })
+      fail(reason)
+    }
+    if (!Number.isFinite(sats) || sats < 1) zapFail('sats must be a positive whole number')
+    if (sats > c.zapMaxSats) zapFail(`a single zap is limited to ${c.zapMaxSats} sats`)
+    if (day.zapSats + sats > c.zapSatsPerDay) zapFail(`daily zap budget would be exceeded (${c.zapSatsPerDay} sats)`)
+    if (ledger.lifetimeZapSats + sats > c.zapSatsLifetime) zapFail(`lifetime zap budget would be exceeded (${c.zapSatsLifetime} sats)`)
     const comment = String(args.comment ?? '').slice(0, 140)
-    if (comment && checkContent(comment, 140)) fail('comment contains a forbidden pattern')
+    if (comment && checkContent(comment, 140)) zapFail('comment contains a forbidden pattern')
     const target = await fetchEvent(args.event_id)
-    if (!target) fail('event not found')
-    if (target.pubkey === selfPubkey) fail('will not zap my own note')
+    if (!target) zapFail('event not found')
+    zapInfo.toAuthor = target.pubkey
+    if (target.pubkey === selfPubkey) zapFail('will not zap my own note')
 
     // The recipient's Lightning address comes only from their own kind:0,
     // never from the model or from anyone's message.
@@ -284,7 +293,8 @@ switch (command) {
       profile = JSON.parse(profileEv?.content ?? '{}')
     } catch {}
     const lud16 = profile.lud16
-    if (!lud16 || !lud16.includes('@')) fail('recipient has no Lightning address (lud16)')
+    if (!lud16 || !lud16.includes('@')) zapFail('recipient has no Lightning address (lud16)')
+    zapInfo.lud16 = lud16
 
     if (isDryRun()) {
       logAction({ action: 'zap', to: target.id, toAuthor: target.pubkey, sats, lud16, comment, paid: false })
@@ -294,30 +304,38 @@ switch (command) {
       out({ ok: true, dryRun: true, note: 'DRY RUN: logged, not paid', to: target.id, sats, lud16 })
     }
 
-    const spec = await getNip57ZapSpecFromLud({ lud16 }, ndk)
-    if (!spec?.callback) fail('could not resolve the recipient Lightning address')
-    const amountMsat = sats * 1000
-    if (spec.minSendable && amountMsat < spec.minSendable) fail('amount below the recipient minimum')
-    const [name, domain] = lud16.split('@')
-    const zapRequest = new NDKEvent(ndk, {
-      kind: 9734,
-      content: comment,
-      tags: [
-        ['relays', ...PUBLISH_RELAYS],
-        ['amount', String(amountMsat)],
-        ['lnurl', `https://${domain}/.well-known/lnurlp/${name}`],
-        ['p', target.pubkey],
-        ['e', target.id],
-        ['k', String(target.kind)],
-      ],
-    })
-    await zapRequest.sign()
-    const url = new URL(spec.callback)
-    url.searchParams.set('amount', String(amountMsat))
-    url.searchParams.set('nostr', JSON.stringify(zapRequest.rawEvent()))
-    const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
-    const body = await res.json().catch(() => ({}))
-    if (!body.pr) fail(`recipient did not return an invoice: ${body.reason ?? res.status}`)
+    // Network steps against the recipient's Lightning provider: a timeout or
+    // bad response used to throw out of the tool with no log entry.
+    let invoice
+    try {
+      const spec = await getNip57ZapSpecFromLud({ lud16 }, ndk)
+      if (!spec?.callback) zapFail('could not resolve the recipient Lightning address')
+      const amountMsat = sats * 1000
+      if (spec.minSendable && amountMsat < spec.minSendable) zapFail('amount below the recipient minimum')
+      const [name, domain] = lud16.split('@')
+      const zapRequest = new NDKEvent(ndk, {
+        kind: 9734,
+        content: comment,
+        tags: [
+          ['relays', ...PUBLISH_RELAYS],
+          ['amount', String(amountMsat)],
+          ['lnurl', `https://${domain}/.well-known/lnurlp/${name}`],
+          ['p', target.pubkey],
+          ['e', target.id],
+          ['k', String(target.kind)],
+        ],
+      })
+      await zapRequest.sign()
+      const url = new URL(spec.callback)
+      url.searchParams.set('amount', String(amountMsat))
+      url.searchParams.set('nostr', JSON.stringify(zapRequest.rawEvent()))
+      const res = await fetch(url, { signal: AbortSignal.timeout(15000) })
+      const body = await res.json().catch(() => ({}))
+      if (!body.pr) zapFail(`recipient did not return an invoice: ${body.reason ?? res.status}`)
+      invoice = body.pr
+    } catch (e) {
+      zapFail(`could not get an invoice from ${lud16}: ${e.message}`)
+    }
 
     // Record the spend BEFORE paying, so a crash mid-payment can never let
     // the agent exceed its budget by retrying.
@@ -325,7 +343,7 @@ switch (command) {
     ledger.lifetimeZapSats += sats
     saveLedger(ledger)
     try {
-      const paid = await nwc.payInvoice(body.pr)
+      const paid = await nwc.payInvoice(invoice)
       logAction({ action: 'zap', to: target.id, toAuthor: target.pubkey, sats, lud16, comment, paid: true, preimage: paid?.preimage })
       out({ ok: true, to: target.id, sats, lud16 })
     } catch (e) {
