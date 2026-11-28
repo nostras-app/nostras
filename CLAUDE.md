@@ -192,6 +192,7 @@ NIP-43 and NIP-66 (need `NOSTRAS_RELAY_PRIVATE_KEY`) and NIP-13 PoW (needs
 - [`docs/history/2026-08.md`](docs/history/2026-08.md): launch to late August (MVP through every NIP gap, the Fly deploy, the big incidents).
 - [`docs/history/2026-09.md`](docs/history/2026-09.md): Lists, badges, Community DAOs.
 - [`docs/history/2026-10.md`](docs/history/2026-10.md): open-sourcing, encrypted and local-model AI jobs, storage incidents, the NOSTRAS Agent.
+- [`docs/history/2026-11.md`](docs/history/2026-11.md): the overnight relay stall (2026-11-28).
 
 **New dated entries go to the current month's file** in `docs/history/`
 (create it at the start of a month, same header format). Update this file
