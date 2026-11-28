@@ -111,9 +111,10 @@ the job is reading people.
 **How it works.**
 1. A systemd timer starts `watcher.js` every 5 minutes. Each check is a short
    process, not a long-lived subscription (long NDK relay pools go stale).
-2. It fetches the notes published since the last check from damus, primal,
+2. It fetches the notes published since the last check from primal,
    nos.lol and nostras.app (a few hundred to a thousand per check, about
-   10 s), plus notes that mention the agent.
+   10 s), plus notes that mention the agent. Not damus: it rate-limits this
+   machine (HTTP 503), and polling it every 5 minutes made that worse.
 3. It keeps a note only if it looks like a real person asking for help with
    something the agent can check or answer. Categories:
 

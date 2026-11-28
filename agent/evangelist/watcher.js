@@ -125,7 +125,10 @@ async function main() {
   await ndk.connect(8000).catch(() => {})
   const self = signer.pubkey
 
-  const relays = [...READ_RELAYS, 'wss://nostras.app']
+  // Not damus: it rate-limits this machine's IP (HTTP 503 on every
+  // connection, 2026-11-28), and a fetch every 5 minutes adds to that.
+  // primal, nos.lol and nostras.app carry most of the same notes.
+  const relays = [...READ_RELAYS.filter((r) => !r.includes('relay.damus.io')), 'wss://nostras.app']
   const [global, mentions] = await Promise.all([
     fetchEvents(ndk, { kinds: [1], since, limit: 500 }, relays),
     fetchEvents(ndk, { kinds: [1], '#p': [self], since, limit: 100 }, relays),
