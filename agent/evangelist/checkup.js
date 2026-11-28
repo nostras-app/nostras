@@ -226,11 +226,13 @@ export async function runCheckup(pubkey, { fetchEvents, profileRelays, reachRela
   const relayEv = newest(relayLists)
   const relayTags = (relayEv?.tags ?? []).filter((t) => t[0] === 'r' && typeof t[1] === 'string')
   const writeRelays = relayTags.filter((t) => t[2] !== 'read').map((t) => t[1])
+  let deadRelays = new Set()
   if (!relayEv || !writeRelays.length) {
     checks.push({ id: 'relays', status: 'fail', detail: 'No relay list (NIP-65, kind:10002), so other clients don\'t know where to find your notes and many followers miss them.', fix: 'Set your relays in your client\'s relay settings and save; most clients publish the list for you.' })
   } else {
     const probes = await Promise.all(writeRelays.slice(0, MAX_RELAYS_TESTED).map(probeRelay))
     const dead = probes.filter((p) => !p.ok)
+    deadRelays = new Set(dead.map((d) => d.url))
     const base = { id: 'relays', writeRelays: probes }
     if (dead.length === probes.length) {
       checks.push({ ...base, status: 'fail', detail: `None of your ${probes.length} write relays accept connections, so your notes may not reach anyone.`, fix: 'Replace them with relays that are up, then save your relay list.' })
@@ -241,8 +243,24 @@ export async function runCheckup(pubkey, { fetchEvents, profileRelays, reachRela
     }
   }
 
-  // NIP-17 DM relays.
-  const dmEv = newest(dmLists)
+  // NIP-17 DM relays. Many people keep this list only on their own relays,
+  // so also look on their write relays (the safe ones, a few) before saying
+  // it's missing (seen 2026-11-28: a real list only on nostr.mom).
+  let dmCandidates = dmLists
+  if (!dmLists.length && writeRelays.length) {
+    const own = []
+    // Skip relays already found dead; the rest in list order, up to 15 (one
+    // bounded 6 s query, so more relays cost no extra time).
+    for (const url of writeRelays.filter((u) => !profileRelays.includes(u) && !deadRelays.has(u))) {
+      if (own.length >= 15) break
+      try {
+        await safeUrl(url, ['wss:'])
+        own.push(url)
+      } catch {}
+    }
+    if (own.length) dmCandidates = await fetchEvents({ kinds: [10050], authors: [pubkey] }, own, 6000)
+  }
+  const dmEv = newest(dmCandidates)
   const dmRelays = (dmEv?.tags ?? []).filter((t) => t[0] === 'relay').map((t) => t[1])
   checks.push(dmRelays.length
     ? { id: 'dm_relays', status: 'ok', detail: `DM relay list (kind:10050) found: ${dmRelays.slice(0, 4).join(', ')}.` }
