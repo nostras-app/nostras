@@ -19,6 +19,7 @@ const { loadOrCreateIdentity } = await import('../src/identity.js')
 const { buildNdk } = await import('../src/ndkClient.js')
 const { loadLedger, saveLedger, dayEntry, logAction } = await import('./ledger.js')
 const nwc = await import('./nwc.js')
+const { runCheckup, safeUrl } = await import('./checkup.js')
 
 const OWNER_PUBKEY =
   process.env.NOSTR_AGENT_OWNER_PUBKEY ||
@@ -159,6 +160,7 @@ switch (command) {
         zapSatsLifetime: Math.max(0, c.zapSatsLifetime - ledger.lifetimeZapSats),
         zapMaxPerZap: c.zapMaxSats,
         articleAllowedAt: ledger.lastArticleAt + c.articleMinGapSec,
+        checkups: Math.max(0, c.checkupsPerDay - (day.checkup ?? 0)),
       },
     })
     break
@@ -308,8 +310,12 @@ switch (command) {
     // bad response used to throw out of the tool with no log entry.
     let invoice
     try {
+      // The address comes from a stranger's profile: never let it point the
+      // desktop at localhost or the home network.
+      await safeUrl(`https://${lud16.split('@')[1]}/`)
       const spec = await getNip57ZapSpecFromLud({ lud16 }, ndk)
       if (!spec?.callback) zapFail('could not resolve the recipient Lightning address')
+      await safeUrl(spec.callback)
       const amountMsat = sats * 1000
       if (spec.minSendable && amountMsat < spec.minSendable) zapFail('amount below the recipient minimum')
       const [name, domain] = lud16.split('@')
@@ -353,6 +359,41 @@ switch (command) {
     break
   }
 
+  case 'checkup': {
+    // Read-only zap-readiness check of someone's setup (see checkup.js).
+    let pubkey = String(args.pubkey ?? '').trim()
+    if (pubkey.startsWith('npub1')) {
+      try {
+        pubkey = nip19.decode(pubkey).data
+      } catch {
+        fail('invalid npub')
+      }
+    }
+    if (!/^[0-9a-f]{64}$/.test(pubkey)) fail('pubkey must be a 64-char hex pubkey or an npub')
+    if (pubkey === selfPubkey) fail('will not check myself')
+    day.checkup ??= 0
+    day.checkedPubkeys ??= []
+    if (day.checkedPubkeys.includes(pubkey)) fail('already checked this person today; reuse the earlier result')
+    if (day.checkup >= c.checkupsPerDay) fail(`daily check-up limit reached (${c.checkupsPerDay})`)
+    let result
+    try {
+      result = await runCheckup(pubkey, {
+        fetchEvents,
+        profileRelays: [...READ_RELAYS, 'wss://purplepag.es', 'wss://nostras.app'],
+        reachRelays: READ_RELAYS,
+      })
+    } catch (e) {
+      logAction({ action: 'checkup_failed', pubkey, reason: String(e.message).slice(0, 200) })
+      fail(`check-up failed: ${e.message}`)
+    }
+    day.checkup += 1
+    day.checkedPubkeys.push(pubkey)
+    saveLedger(ledger)
+    logAction({ action: 'checkup', pubkey, requestedIn: args.event_id ?? null, summary: result.summary })
+    out({ ok: true, untrusted: true, pubkey, npub: nip19.npubEncode(pubkey), ...result })
+    break
+  }
+
   case 'article': {
     const err = checkContent(args.content, c.maxArticleChars)
     if (err) fail(err)
@@ -379,5 +420,5 @@ switch (command) {
   }
 
   default:
-    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, article`)
+    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, article`)
 }

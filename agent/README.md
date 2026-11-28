@@ -66,6 +66,7 @@ systemctl --user list-timers nostras-agent-evangelist.timer
 systemctl --user start nostras-agent-evangelist.service     # one evangelist run now
 systemctl --user stop nostras-agent-evangelist.timer        # stop the schedule
 node evangelist/tool.js limits                              # today's usage and limits
+node evangelist/tool.js checkup '{"pubkey":"<hex or npub>"}'  # read-only zap-readiness check-up (counts toward its daily limit)
 ```
 
 | File | What |

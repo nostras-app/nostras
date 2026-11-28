@@ -32,6 +32,7 @@ const BASE_CAPS = {
   zapMaxSats: 21,
   zapSatsPerDay: 100,
   zapSatsLifetime: 1000,
+  checkupsPerDay: 10,
   articleMinGapSec: 7 * 24 * 60 * 60,
   maxNoteChars: 1200,
   maxArticleChars: 20000,
@@ -45,6 +46,7 @@ export function caps() {
     repliesPerDay: Math.floor(BASE_CAPS.repliesPerDay * scale),
     reactionsPerDay: Math.floor(BASE_CAPS.reactionsPerDay * scale),
     zapSatsPerDay: Math.floor(BASE_CAPS.zapSatsPerDay * scale),
+    checkupsPerDay: Math.floor(BASE_CAPS.checkupsPerDay * scale),
   }
 }
 
