@@ -187,8 +187,12 @@ Then prove it's actually processing, not just running:
 SK=$(nak key generate)
 PK=$(nak key public $SK)
 nak event -k 5050 -c "What is 2+2?" -t "i=What is 2+2?;text" --sec "$SK" wss://nostras.app
-timeout 30 nak req -k 7000 -k 6050 --tag "p=$PK" wss://nostras.app
+timeout 30 nak req -k 7000 -k 6050 -p "$PK" wss://nostras.app
 ```
+Use `-p "$PK"` (or `-e <job id>`), not `--tag "p=$PK"`: the `--tag` form
+silently matches nothing and reads as a dead DVM (false alarm,
+2026-11-28). In a non-interactive shell add `</dev/null` to each `nak`
+call, or it waits on stdin.
 Pass = a real `kind:7000` (`payment-required` or `processing`) or
 `kind:6050` event comes back referencing that pubkey, within the
 timeout. **If a `payment-required` event comes back with a real bolt11
