@@ -354,6 +354,15 @@ switch (command) {
       out({ ok: true, to: target.id, sats, lud16 })
     } catch (e) {
       logAction({ action: 'zap', to: target.id, toAuthor: target.pubkey, sats, lud16, comment, paid: false, error: e.message })
+      if (e.walletRefused) {
+        // The wallet refused the payment, so no sats left: give the budget
+        // back so the ledger counts only what was really sent. A timeout or
+        // a relay error stays counted, since the payment may still go through.
+        day.zapSats = Math.max(0, day.zapSats - sats)
+        ledger.lifetimeZapSats = Math.max(0, ledger.lifetimeZapSats - sats)
+        saveLedger(ledger)
+        fail(`payment failed, the wallet refused it (nothing sent, budget not counted): ${e.message}`)
+      }
       fail(`payment failed (budget still counted, as a precaution): ${e.message}`)
     }
     break

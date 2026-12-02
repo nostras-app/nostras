@@ -43,6 +43,7 @@ const MAX_LOOKBACK_SEC = 60 * 60
 // Patterns for real help requests. Each needs the problem shape, not just
 // the topic word, so "zaps are great" doesn't match "zaps don't arrive".
 const NEG = String.raw`(?:\bnot\b|n't\b|\bnever\b|\bno longer\b|\bstopped\b|\bfail(?:s|ed|ing)?\b)`
+const CLIENT = String.raw`\b(?:nostr (?:clients?|apps?)|clients?)\b`
 const CATEGORIES = [
   ['zaps', [
     new RegExp(String.raw`\b(?:zaps?|sats|tips?)\b[^.?!\n]{0,40}${NEG}[^.?!\n]{0,30}\b(?:arriv|receiv|work|show|com(?:e|ing) through|land|go(?:ing)? through)`, 'i'),
@@ -62,8 +63,13 @@ const CATEGORIES = [
   ['nip05', [
     new RegExp(String.raw`\bnip-?05\b[^.?!\n]{0,40}\b(?:not|n't|fail|invalid|error|broken|verif|unverified)`, 'i'),
   ]],
+  // Someone choosing a Nostr client, not any sentence with "app" and a
+  // question mark: the looser pattern caught news headlines, product
+  // roadmaps and "what app is that?" (6 of 8 hits, 2026-11-28 to 12-02).
   ['client', [
-    new RegExp(String.raw`\b(?:which|what|best|recommend(?:ed)?|good)\b[^.?!\n]{0,20}\b(?:nostr )?(?:client|app)\b[^.?!\n]{0,40}\?`, 'i'),
+    new RegExp(String.raw`\b(?:which|what)\b[^.?!\n]{0,20}${CLIENT}[^.?!\n]{0,30}\b(?:recommend|suggest|should i (?:use|try|get|pick)|do (?:you|y'all|people|most people) use|(?:is|are) (?:the )?(?:best|good)|for (?:nostr|ios|iphone|android|desktop|mac|macos|windows|linux|beginners?|newbies?|a beginner))[^.?!\n]{0,30}\?`, 'i'),
+    new RegExp(String.raw`\b(?:best|good|recommended)\b[^.?!\n]{0,10}${CLIENT}[^.?!\n]{0,10}\bfor\b[^.?!\n]{0,30}\?`, 'i'),
+    new RegExp(String.raw`\b(?:recommend|suggest)\b[^.?!\n]{0,15}\b(?:a|any|some|me a|me an|your)\b[^.?!\n]{0,10}${CLIENT}`, 'i'),
   ]],
 ]
 // A help request reads like one: a question, or asking for help.

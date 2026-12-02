@@ -132,6 +132,11 @@ Also enforced in code:
   Alby's budget is looser than the agent's own limits, so the code limits
   (above) are the real cap.
 - Only `tool.js zap` pays, and only after every limit check has passed.
+  The zap is counted against the budget before paying. If the wallet then
+  refuses the payment (an NWC error reply), nothing left the wallet and the
+  sats go back to the budget. A timeout stays counted, because that payment
+  may still go through (since 2026-12-02; before that, failed payments
+  stayed counted too).
 - The DM coding mode keeps its payment-deny hook (`claude-settings.json`); the
   evangelist doesn't use it, because it can only run `tool.js` anyway.
 - Neither Claude process (DM coding or evangelist) receives `AGENT_NWC_URI`

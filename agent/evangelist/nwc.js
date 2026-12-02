@@ -47,7 +47,13 @@ async function request(method, params, timeoutMs = 20000) {
       sub.stop()
       try {
         const res = JSON.parse(await signer.decrypt(walletUser, ev.content, 'nip04'))
-        if (res.error) reject(new Error(res.error.message ?? 'Wallet error'))
+        if (res.error) {
+          // The wallet answered with an error: the request was handled and
+          // refused, so nothing was paid (unlike a timeout, where we can't know).
+          const err = new Error(res.error.message ?? 'Wallet error')
+          err.walletRefused = true
+          reject(err)
+        }
         else resolve(res.result)
       } catch (e) {
         reject(e)

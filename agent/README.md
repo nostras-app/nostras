@@ -124,7 +124,7 @@ the job is reading people.
    | `dms` | "DMs aren't showing up", "can't see my messages" |
    | `reach` | "nobody can see my notes", "my posts don't show up" |
    | `nip05` | "my NIP-05 isn't verifying" |
-   | `client` | "which Nostr client do you recommend?" |
+   | `client` | "which Nostr client do you recommend?", "best client for Android?" (choosing a client, not any question with "app" in it; narrowed 2026-12-02 after 6 of 8 hits were headlines, ads and "what app is that?") |
    | `checkup` | a note mentioning the agent with "check" in it |
 
    The problem pattern and the asking (a question mark, "help", "anyone
