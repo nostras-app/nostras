@@ -99,6 +99,10 @@ func main() {
 	// rather than an npub/email, matching what a relay explorer's "contact"
 	// display most usefully resolves to for a project like this one.
 	relay.Info.Contact = "https://nostras.app"
+	// NIP-11 operator pubkey: the NOSTRAS account (npub1ecxp4qdd…, the
+	// NOSTRAS Agent). Left empty until 2026-12-03, which relay directories
+	// show as a blank operator.
+	relay.Info.PubKey = "ce0c1a81ad82e6456e54c37e66f5312535667d03556d0c415237969d5e461eac"
 	relay.Info.Software = "https://github.com/fiatjaf/khatru"
 	relay.Info.Version = envOr("NOSTRAS_VERSION", "dev")
 	relay.Info.AddSupportedNIP(50) // search — khatru doesn't auto-detect this one
