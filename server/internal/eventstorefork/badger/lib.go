@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	"github.com/dgraph-io/badger/v4"
 	"github.com/fiatjaf/eventstore"
@@ -32,6 +33,11 @@ type BadgerBackend struct {
 	BadgerOptionsModifier func(badger.Options) badger.Options
 
 	// Experimental
+	// MaxScan and MaxQueryDuration bound how much work one REQ filter can
+	// do (0 = no bound). See scanBudget in query.go. NOSTRAS fork addition.
+	MaxScan          int
+	MaxQueryDuration time.Duration
+
 	SkipIndexingTag func(event *nostr.Event, tagName string, tagValue string) bool
 	// Experimental
 	IndexLongerTag func(event *nostr.Event, tagName string, tagValue string) bool

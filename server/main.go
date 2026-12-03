@@ -32,6 +32,17 @@ import (
 // production incident that prompted both.
 const maxFilterLimit = 200
 
+// queryMaxScan and queryMaxDuration cap how many index entries one REQ
+// filter may examine, and for how long, before the store returns what it
+// has found. Without them a filter with a broad index and a narrow extra
+// condition scanned without limit (2026-12-03 profile: ~1,550 queries in
+// flight, 87% of CPU in the store's query, OOM on 2026-12-02). 5,000 is
+// 25x the largest limit a client may ask for.
+const (
+	queryMaxScan     = 5000
+	queryMaxDuration = 2 * time.Second
+)
+
 // indexLongerTag opts address-shaped ("kind:pubkey:d") tag values into
 // badger's index instead of being silently dropped. Real bug found
 // while building NIP-22 comments, not a NIP-22-specific fix: the
@@ -196,10 +207,25 @@ func main() {
 		// every code path, not just the explicit-large-limit case the
 		// OverwriteFilter hook catches.
 		MaxLimit: maxFilterLimit,
+		// Bound each REQ filter's work: see scanBudget in the fork's
+		// badger/query.go. 2026-12-03, after profiling the 2026-12-02 OOM.
+		MaxScan:          queryMaxScan,
+		MaxQueryDuration: queryMaxDuration,
 	}
 	if err := db.Init(); err != nil {
 		panic(err)
 	}
+	// Log how many queries the scan budget cut short, every 5 minutes
+	// (only when the count changed), so its effect is visible in the logs.
+	go func() {
+		var last int64
+		for range time.Tick(5 * time.Minute) {
+			if n := badger.BudgetHits.Load(); n != last {
+				fmt.Printf("query scan budget: %d queries stopped early (total since start %d)\n", n-last, n)
+				last = n
+			}
+		}
+	}()
 
 	// NIP-50 full-text search index (pure Go, no cgo — stores only IDs,
 	// fetches actual events from db). See search.go.

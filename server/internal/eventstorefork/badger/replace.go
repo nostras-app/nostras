@@ -24,7 +24,7 @@ func (b *BadgerBackend) ReplaceEvent(ctx context.Context, evt *nostr.Event) erro
 		}
 
 		// now we fetch the past events, whatever they are, delete them and then save the new
-		results, err := b.query(txn, filter, 10) // in theory limit could be just 1 and this should work
+		results, err := b.query(txn, filter, 10, nil) // in theory limit could be just 1 and this should work
 		if err != nil {
 			return fmt.Errorf("failed to query past events with %s: %w", filter, err)
 		}

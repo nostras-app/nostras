@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync/atomic"
+	"time"
 
 	"github.com/dgraph-io/badger/v4"
 	"github.com/fiatjaf/eventstore"
@@ -17,6 +19,51 @@ import (
 )
 
 var batchFilled = errors.New("batch-filled")
+
+// BudgetHits counts queries stopped early by their scan budget (NOSTRAS
+// fork addition; main.go logs it).
+var BudgetHits atomic.Int64
+
+// scanBudget bounds one query's work (NOSTRAS fork addition, 2026-12-03).
+// Upstream's query has no bound on how many index entries it examines:
+// the limit counts only events returned, so a filter whose index is broad
+// but whose other conditions are narrow ({kinds:[7], "#p":[busy pubkey]}
+// walks the whole tag index, loading every event to check its kind) can
+// examine hundreds of thousands of events to return a handful. It also
+// ignored ctx, so a query kept running after its client closed the
+// subscription or disconnected. Seen in production: ~1,550 queries in
+// flight, 87% of CPU in this function, and the web machine OOM-killed on
+// 2026-12-02 (see docs/history/2026-12.md). When the budget runs out the
+// query stops and returns what it has, newest first, exactly as if the
+// index had ended there.
+type scanBudget struct {
+	ctx      context.Context
+	maxScan  int
+	deadline time.Time
+	scanned  int
+}
+
+// spent records one examined index entry and reports whether to stop.
+func (sb *scanBudget) spent() bool {
+	if sb == nil {
+		return false
+	}
+	sb.scanned++
+	if sb.maxScan > 0 && sb.scanned > sb.maxScan {
+		return true
+	}
+	// Checking the clock and ctx on every entry would cost more than the
+	// entry itself; every 64 is plenty.
+	if sb.scanned%64 == 0 {
+		if !sb.deadline.IsZero() && time.Now().After(sb.deadline) {
+			return true
+		}
+		if sb.ctx != nil && sb.ctx.Err() != nil {
+			return true
+		}
+	}
+	return false
+}
 
 func (b *BadgerBackend) QueryEvents(ctx context.Context, filter nostr.Filter) (chan *nostr.Event, error) {
 	ch := make(chan *nostr.Event)
@@ -47,10 +94,15 @@ func (b *BadgerBackend) QueryEvents(ctx context.Context, filter nostr.Filter) (c
 
 	// fmt.Println("limit", limit)
 
+	budget := &scanBudget{ctx: ctx, maxScan: b.MaxScan}
+	if b.MaxQueryDuration > 0 {
+		budget.deadline = time.Now().Add(b.MaxQueryDuration)
+	}
+
 	go b.View(func(txn *badger.Txn) error {
 		defer close(ch)
 
-		results, err := b.query(txn, filter, limit)
+		results, err := b.query(txn, filter, limit, budget)
 		if err != nil {
 			return err
 		}
@@ -65,7 +117,8 @@ func (b *BadgerBackend) QueryEvents(ctx context.Context, filter nostr.Filter) (c
 	return ch, nil
 }
 
-func (b *BadgerBackend) query(txn *badger.Txn, filter nostr.Filter, limit int) ([]internal.IterEvent, error) {
+// budget may be nil (no bound), as for replace.go's internal lookup.
+func (b *BadgerBackend) query(txn *badger.Txn, filter nostr.Filter, limit int, budget *scanBudget) ([]internal.IterEvent, error) {
 	queries, extraFilter, since, err := prepareQueries(filter)
 	if err != nil {
 		return nil, err
@@ -101,6 +154,14 @@ func (b *BadgerBackend) query(txn *badger.Txn, filter nostr.Filter, limit int) (
 		remainingUnexhausted--
 		if q == oldest.Q {
 			oldest = internal.IterEvent{Q: -1}
+		}
+	}
+	budgetHit := false
+	exhaustAll := func() {
+		for q := range queries {
+			if !exhausted[q] {
+				exhaust(q)
+			}
 		}
 	}
 
@@ -143,6 +204,16 @@ func (b *BadgerBackend) query(txn *badger.Txn, filter nostr.Filter, limit int) (
 				if !it.Valid() {
 					// fmt.Println("      reached end")
 					exhaust(q)
+					break
+				}
+				if budget.spent() {
+					// Out of budget: end every iterator here and let the
+					// normal end-of-index path merge what we have.
+					if !budgetHit {
+						budgetHit = true
+						BudgetHits.Add(1)
+					}
+					exhaustAll()
 					break
 				}
 
