@@ -106,6 +106,9 @@ func main() {
 	// NIP-11 icon: the client's 512 px app icon. A NIP-86 changerelayicon
 	// call still overrides it (applyNip86RelayInfoOverrides).
 	relay.Info.Icon = "https://app.nostras.app/pwa-512x512.png"
+	// NIP-11 banner: the NOSTRAS Agent's profile banner. go-nostr always
+	// sends the field, and validators reject "" (must be an http(s) URL).
+	relay.Info.Banner = "https://blossom.primal.net/a1ab8f672603776ab9f57aef03f575f7bb9796e38413ea0b5ce079ab127ac377.jpg"
 	relay.Info.Software = "https://github.com/fiatjaf/khatru"
 	relay.Info.Version = envOr("NOSTRAS_VERSION", "dev")
 	relay.Info.AddSupportedNIP(50) // search — khatru doesn't auto-detect this one
