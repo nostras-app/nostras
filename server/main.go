@@ -103,6 +103,9 @@ func main() {
 	// NOSTRAS Agent). Left empty until 2026-12-03, which relay directories
 	// show as a blank operator.
 	relay.Info.PubKey = "ce0c1a81ad82e6456e54c37e66f5312535667d03556d0c415237969d5e461eac"
+	// NIP-11 icon: the client's 512 px app icon. A NIP-86 changerelayicon
+	// call still overrides it (applyNip86RelayInfoOverrides).
+	relay.Info.Icon = "https://app.nostras.app/pwa-512x512.png"
 	relay.Info.Software = "https://github.com/fiatjaf/khatru"
 	relay.Info.Version = envOr("NOSTRAS_VERSION", "dev")
 	relay.Info.AddSupportedNIP(50) // search — khatru doesn't auto-detect this one
