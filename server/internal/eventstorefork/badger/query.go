@@ -24,6 +24,50 @@ var batchFilled = errors.New("batch-filled")
 // fork addition; main.go logs it).
 var BudgetHits atomic.Int64
 
+// QueueWaits counts queries that had to wait for a free slot, QueueDrops
+// those that gave up waiting (NOSTRAS fork additions; main.go logs them).
+var (
+	QueueWaits atomic.Int64
+	QueueDrops atomic.Int64
+)
+
+// acquireSlot takes one of MaxConcurrentQueries slots (2026-12-04). The
+// scan budget bounds each query's work, but not how many run at once: a
+// burst still pushed the heap to ~2.8 GB of a 4 GB machine overnight
+// (docs/history/2026-12.md). It waits up to MaxQueryDuration (default 2 s)
+// or until ctx ends, and reports whether it got a slot.
+func (b *BadgerBackend) acquireSlot(ctx context.Context) bool {
+	if b.querySlots == nil {
+		return true
+	}
+	select {
+	case b.querySlots <- struct{}{}:
+		return true
+	default:
+	}
+	QueueWaits.Add(1)
+	wait := b.MaxQueryDuration
+	if wait <= 0 {
+		wait = 2 * time.Second
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case b.querySlots <- struct{}{}:
+		return true
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	QueueDrops.Add(1)
+	return false
+}
+
+func (b *BadgerBackend) releaseSlot() {
+	if b.querySlots != nil {
+		<-b.querySlots
+	}
+}
+
 // scanBudget bounds one query's work (NOSTRAS fork addition, 2026-12-03).
 // Upstream's query has no bound on how many index entries it examines:
 // the limit counts only events returned, so a filter whose index is broad
@@ -94,25 +138,36 @@ func (b *BadgerBackend) QueryEvents(ctx context.Context, filter nostr.Filter) (c
 
 	// fmt.Println("limit", limit)
 
-	budget := &scanBudget{ctx: ctx, maxScan: b.MaxScan}
-	if b.MaxQueryDuration > 0 {
-		budget.deadline = time.Now().Add(b.MaxQueryDuration)
-	}
-
-	go b.View(func(txn *badger.Txn) error {
+	go func() {
 		defer close(ch)
-
-		results, err := b.query(txn, filter, limit, budget)
-		if err != nil {
+		if !b.acquireSlot(ctx) {
+			return
+		}
+		// The time budget starts once the query has a slot.
+		budget := &scanBudget{ctx: ctx, maxScan: b.MaxScan}
+		if b.MaxQueryDuration > 0 {
+			budget.deadline = time.Now().Add(b.MaxQueryDuration)
+		}
+		var results []internal.IterEvent
+		err := b.View(func(txn *badger.Txn) error {
+			var err error
+			results, err = b.query(txn, filter, limit, budget)
 			return err
+		})
+		// Free the slot before sending: results are already decoded, and a
+		// slow reader must not hold a slot.
+		b.releaseSlot()
+		if err != nil {
+			return
 		}
-
 		for _, evt := range results {
-			ch <- evt.Event
+			select {
+			case ch <- evt.Event:
+			case <-ctx.Done():
+				return
+			}
 		}
-
-		return nil
-	})
+	}()
 
 	return ch, nil
 }

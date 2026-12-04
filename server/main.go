@@ -38,9 +38,15 @@ const maxFilterLimit = 200
 // condition scanned without limit (2026-12-03 profile: ~1,550 queries in
 // flight, 87% of CPU in the store's query, OOM on 2026-12-02). 5,000 is
 // 25x the largest limit a client may ask for.
+//
+// queryMaxConcurrent caps how many store queries run at once; the rest wait
+// up to queryMaxDuration for a slot, then get no events. The budget alone
+// left a burst able to push the heap to ~2.8 GB of 4 GB (2026-12-04
+// reading). 64 is ~10x the queries in flight in a normal profile.
 const (
-	queryMaxScan     = 5000
-	queryMaxDuration = 2 * time.Second
+	queryMaxScan       = 5000
+	queryMaxDuration   = 2 * time.Second
+	queryMaxConcurrent = 64
 )
 
 // indexLongerTag opts address-shaped ("kind:pubkey:d") tag values into
@@ -219,8 +225,9 @@ func main() {
 		MaxLimit: maxFilterLimit,
 		// Bound each REQ filter's work: see scanBudget in the fork's
 		// badger/query.go. 2026-12-03, after profiling the 2026-12-02 OOM.
-		MaxScan:          queryMaxScan,
-		MaxQueryDuration: queryMaxDuration,
+		MaxScan:              queryMaxScan,
+		MaxQueryDuration:     queryMaxDuration,
+		MaxConcurrentQueries: queryMaxConcurrent,
 	}
 	if err := db.Init(); err != nil {
 		panic(err)
@@ -228,11 +235,16 @@ func main() {
 	// Log how many queries the scan budget cut short, every 5 minutes
 	// (only when the count changed), so its effect is visible in the logs.
 	go func() {
-		var last int64
+		var last, lastWaits, lastDrops int64
 		for range time.Tick(5 * time.Minute) {
 			if n := badger.BudgetHits.Load(); n != last {
 				fmt.Printf("query scan budget: %d queries stopped early (total since start %d)\n", n-last, n)
 				last = n
+			}
+			w, d := badger.QueueWaits.Load(), badger.QueueDrops.Load()
+			if w != lastWaits || d != lastDrops {
+				fmt.Printf("query slots: %d queries waited, %d gave up (totals since start %d, %d)\n", w-lastWaits, d-lastDrops, w, d)
+				lastWaits, lastDrops = w, d
 			}
 		}
 	}()

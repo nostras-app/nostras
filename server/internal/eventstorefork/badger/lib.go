@@ -37,6 +37,11 @@ type BadgerBackend struct {
 	// do (0 = no bound). See scanBudget in query.go. NOSTRAS fork addition.
 	MaxScan          int
 	MaxQueryDuration time.Duration
+	// MaxConcurrentQueries caps how many QueryEvents scans run at once
+	// (0 = no cap). A query waits for a slot up to MaxQueryDuration (or
+	// until its ctx ends), then returns no events. NOSTRAS fork addition.
+	MaxConcurrentQueries int
+	querySlots           chan struct{}
 
 	SkipIndexingTag func(event *nostr.Event, tagName string, tagValue string) bool
 	// Experimental
@@ -48,6 +53,9 @@ type BadgerBackend struct {
 }
 
 func (b *BadgerBackend) Init() error {
+	if b.MaxConcurrentQueries > 0 {
+		b.querySlots = make(chan struct{}, b.MaxConcurrentQueries)
+	}
 	opts := badger.DefaultOptions(b.Path)
 	if b.BadgerOptionsModifier != nil {
 		opts = b.BadgerOptionsModifier(opts)
