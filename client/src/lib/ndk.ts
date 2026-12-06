@@ -47,14 +47,15 @@ export const ndk = new NDK({
   // traffic, so it was never a usable proxy for that. This tag lets a
   // future dashboard metric count distinct pubkeys that have published via
   // the real client — attached only to content the user already chose to
-  // make public, so it adds no new privacy exposure. Deliberately not also
-  // setting `clientNip89` here: that field wants a real NIP-89 address
-  // (`31990:<pubkey>:<d-tag>`) for the *client itself*, which would need
-  // wiring to the DVM's own `nostras-client` handler-announcement identity
-  // (server/cmd/dvm/main.go) across two otherwise-independent codebases —
-  // real, but a separate, smaller follow-up, not required for the
-  // counting goal this was actually asked to solve.
+  // make public, so it adds no new privacy exposure.
+  //
+  // clientNip89 (2026-12-06): the NIP-89 address of NOSTRAS's app listing,
+  // the kind:31990 MMO publishes through nostrhub.io (d=2vr3lgb0). NDK then
+  // tags events ["client", "Nostras", "31990:<pubkey>:2vr3lgb0"], so other
+  // clients and directories can link a NOSTRAS-made event to the listing.
+  // NDK skips the tag on DVM jobs, ephemeral and plain-replaceable events.
   clientName: 'Nostras',
+  clientNip89: '31990:0da1a169a4e684d0b0ac1a370871575e4b8f3c56c8a7411b9ff7f27aea6c90e7:2vr3lgb0',
 })
 
 // NIP-42: some relays (real example found 2026-08-12 — a DM recipient's
