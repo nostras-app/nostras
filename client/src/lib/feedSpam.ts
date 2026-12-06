@@ -11,13 +11,20 @@
 
 const URL_RE = /\bhttps?:\/\/\S+/gi
 const NOSTR_URI_RE = /\bnostr:[a-z0-9]+/gi
+// A bare domain with a path ("ai.example.cc/"): clients linkify these,
+// and drainer notes use them to dodge "https://" checks.
+const BARE_LINK_RE = /\b[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}\/\S*/i
 // Long runs of base64/base64url/hex characters with no spaces.
 const BLOB_TOKEN_RE = /^[A-Za-z0-9+/=_-]{80,}$/
 
 // Phrases from wallet-drainer and fake-airdrop spam; they only count when
 // the note also carries a link (the scam is always "click here").
 const SCAM_RE =
-  /\b(airdrop|claim (your|now|it)|eligible for|your allocation|wallet snapshot|snapshot (is )?ready|connect (your )?wallet|reward alert|reward pool|wallet qualifies|(eth|ethereum) (bonus|giveaway|reward|drop|address)|free eth|verify (your )?(wallet|on-?chain)|first \d+ wallets)\b/i
+  /\b(airdrop|claim (your|now|it)|eligible for|your allocation|wallet snapshot|snapshot (is )?ready|connect (your )?wallet|reward alert|reward pool|wallet qualifies|(eth|ethereum) (bonus|giveaway|reward|drop|address)|free eth|verify (your )?(wallet|on-?chain|activity)|check (your )?eligibility|(interaction|activity) reward|retrodrop|first \d+ wallets)\b|\bclaim\s*:/i
+
+// Wallet-drainer domains seen across many rewordings of the same scam.
+// The wording changes daily; the domain doesn't. Add new ones here.
+const DRAINER_DOMAIN_RE = /\b(evmnest\.cc)\b/i
 
 export function looksLikeFeedSpam(kind: number | undefined, content: string): boolean {
   if (kind !== 1) return false
@@ -36,7 +43,7 @@ export function looksLikeFeedSpam(kind: number | undefined, content: string): bo
     }
   }
 
-  const hasLink = URL_RE.test(text)
+  const hasLink = URL_RE.test(text) || BARE_LINK_RE.test(text)
   URL_RE.lastIndex = 0
 
   // Encoded blobs: ignore links and nostr: references (legitimately long),
@@ -47,6 +54,7 @@ export function looksLikeFeedSpam(kind: number | undefined, content: string): bo
   const blob = tokens.filter((t) => BLOB_TOKEN_RE.test(t)).reduce((n, t) => n + t.length, 0)
   if (blob >= 120 && blob >= visible * 0.6) return true
 
+  if (DRAINER_DOMAIN_RE.test(text)) return true
   if (hasLink && SCAM_RE.test(text)) return true
 
   return false
