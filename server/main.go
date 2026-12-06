@@ -683,6 +683,16 @@ func main() {
 	startPprofServer(pprofPort)
 	fmt.Println("pprof diagnostics: private network only, :" + pprofPort + "/debug/pprof/")
 
+	// Heap-spike watcher: saves a heap profile + goroutine dump the moment
+	// the heap passes NOSTRAS_HEAPWATCH_MB (default 1536; normal is
+	// ~400-700 MB), at most every 30 min, newest 5 kept. See heapwatch.go.
+	heapWatchMB := envOr("NOSTRAS_HEAPWATCH_MB", "1536")
+	if mb, err := strconv.ParseUint(heapWatchMB, 10, 64); err == nil && mb > 0 {
+		dir := envOr("NOSTRAS_HEAPWATCH_DIR", "./heapdumps")
+		go newHeapWatcher(dir, mb<<20).run()
+		fmt.Printf("heap watch: dumps to %s above %d MB\n", dir, mb)
+	}
+
 	fmt.Println("NOSTRAS relay running on :" + port)
 	http.ListenAndServe(":"+port, relay)
 }
