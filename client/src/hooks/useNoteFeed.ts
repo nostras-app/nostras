@@ -129,7 +129,12 @@ export function useNoteFeed(
     eventsRef.current = events
   }, [events])
 
-  const authorsKey = authors?.join(',') ?? ''
+  // 'global' vs 'authors:' keeps "no author filter" (Global) and "an empty
+  // author list" (Following nobody) apart: both used to be '', so switching
+  // from Global to an empty Following never restarted the subscription and
+  // Global's notes kept arriving there (2026-12-06, a "105 new notes" pill
+  // on an empty Following tab).
+  const authorsKey = authors ? `authors:${authors.join(',')}` : 'global'
   const excludeKey = options?.excludePubkeys?.join(',') ?? ''
 
   // Kinds this feed subscribes to and pages through — kind:1 notes,
