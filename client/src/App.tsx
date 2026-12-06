@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ndk } from './lib/ndk'
+import { localRelayUrl, ndk } from './lib/ndk'
 import { hasAnyLocalIdentity, getBootSignerState } from './lib/identities'
 import { restoreSignerSession } from './lib/remoteSigner'
 import { resolveDeepLinkFromUrl } from './lib/deeplink'
@@ -178,17 +178,36 @@ function App() {
     // NDK.connect() waits for every relay in the set to connect and, with
     // no timeout, hangs forever if even one never does (e.g. an unreachable
     // public relay) — always pass a timeout so this resolves regardless.
+    //
+    // But don't hold the whole UI for it: with one default relay
+    // unreachable (relay.damus.io refused connections on 2026-12-06), every
+    // load showed a blank page for the full 5 s. Render as soon as our own
+    // relay is connected, or after 1 s if any relay is; the rest keep
+    // connecting in the background and NDK uses them when they're up.
+    const sameRelay = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '')
+    const markConnected = () => {
+      if (!cancelled) setState('connected')
+    }
+    const onRelayConnect = (relay: { url: string }) => {
+      if (sameRelay(relay.url, localRelayUrl)) markConnected()
+    }
+    ndk.pool.on('relay:connect', onRelayConnect)
+    const anyRelayTimer = setTimeout(() => {
+      if (ndk.pool.connectedRelays().length > 0) markConnected()
+    }, 1000)
+
     ndk
       .connect(5000)
-      .then(() => {
-        if (!cancelled) setState('connected')
-      })
+      .then(markConnected)
       .catch(() => {
-        if (!cancelled) setState('error')
+        // Only an error if nothing connected at all.
+        if (!cancelled) setState((s) => (s === 'connected' ? s : 'error'))
       })
 
     return () => {
       cancelled = true
+      clearTimeout(anyRelayTimer)
+      ndk.pool.off('relay:connect', onRelayConnect)
     }
   }, [])
 
