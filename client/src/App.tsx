@@ -54,6 +54,7 @@ import { AccountSettings } from './components/AccountSettings'
 import { IdentitySettings } from './components/IdentitySettings'
 import { AboutView } from './components/AboutView'
 import { NavRail, type View } from './components/NavRail'
+import { BottomNav } from './components/BottomNav'
 import { setActiveView, useNavState } from './lib/navigation'
 import './App.css'
 
@@ -306,12 +307,20 @@ function App() {
   return (
     <div className="app">
       {state === 'connected' && authState === 'ready' && (
-        <NavRail
-          activeView={activeView}
-          onSelect={setActiveView}
-          unreadNotifications={unreadNotifications}
-          unreadMessages={unreadMessages}
-        />
+        <>
+          <NavRail
+            activeView={activeView}
+            onSelect={setActiveView}
+            unreadNotifications={unreadNotifications}
+            unreadMessages={unreadMessages}
+          />
+          <BottomNav
+            activeView={activeView}
+            onSelect={setActiveView}
+            unreadNotifications={unreadNotifications}
+            unreadMessages={unreadMessages}
+          />
+        </>
       )}
 
       <div className="app-content">

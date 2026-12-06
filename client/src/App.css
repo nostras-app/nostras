@@ -137,6 +137,197 @@
   box-shadow: 0 0 0 2px var(--accent);
 }
 
+/* ---------- Bottom nav (phones, BottomNav.tsx) ---------- */
+
+/* Hidden on wide screens; below 640 px it replaces the nav rail. */
+.bottom-nav,
+.bottom-nav-fab {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .nav-rail {
+    display: none;
+  }
+
+  /* Keep the last note clear of the bar (and the iPhone home indicator). */
+  .app-content {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .bottom-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    padding: 4px 2px calc(4px + env(safe-area-inset-bottom, 0px));
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+
+  .bottom-nav-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 6px 0 4px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .bottom-nav-tab-active {
+    color: var(--accent);
+  }
+
+  .bottom-nav-icon {
+    position: relative;
+    display: inline-flex;
+    padding: 2px 10px;
+    border-radius: 999px;
+  }
+
+  .bottom-nav-tab-active .bottom-nav-icon {
+    background: var(--accent-bg);
+  }
+
+  .bottom-nav-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .bottom-nav-icon .nav-rail-badge {
+    top: -4px;
+    right: 0;
+  }
+
+  .bottom-nav-label {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    line-height: 1.2;
+  }
+
+  .bottom-nav-fab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    right: 16px;
+    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+    z-index: 25;
+    width: 52px;
+    height: 52px;
+    border: none;
+    border-radius: 999px;
+    background: var(--accent-gradient);
+    color: var(--accent-fg);
+    box-shadow: 0 4px 16px -2px var(--accent-glow);
+    cursor: pointer;
+  }
+
+  .bottom-nav-fab svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .bottom-nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 26;
+    background: rgba(0, 0, 0, 0.5);
+  }
+
+  .bottom-nav-sheet {
+    position: fixed;
+    left: 8px;
+    right: 8px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    z-index: 27;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    max-height: 70svh;
+    overflow-y: auto;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--bg);
+    box-shadow: 0 8px 32px -8px rgba(0, 0, 0, 0.5);
+  }
+
+  .bottom-nav-sheet-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    min-height: 48px;
+    padding: 8px 12px;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font-size: 14px;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* The profile row spans both columns. */
+  .bottom-nav-sheet-item:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .bottom-nav-sheet-item svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--text-muted);
+  }
+
+  .bottom-nav-sheet-item-active {
+    background: var(--accent-bg);
+    color: var(--accent);
+  }
+
+  .bottom-nav-sheet-item-active svg {
+    color: var(--accent);
+  }
+
+  .bottom-nav-sheet-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .bottom-nav-sheet-avatar {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    object-fit: cover;
+  }
+
+  .bottom-nav-sheet-avatar-fallback {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--accent-gradient);
+  }
+
+  .bottom-nav-sheet-avatar-fallback svg {
+    width: 16px;
+    height: 16px;
+    color: #fff;
+  }
+}
+
 /* ---------- Header ---------- */
 
 .app-header {
