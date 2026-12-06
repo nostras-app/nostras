@@ -58,6 +58,11 @@ Testing rules:
   and loops, or it hangs silently.
 - A relay you run for a test should use a scratch data dir and port; kill
   `go run` children by PID (`lsof -i :PORT`), not by name pattern.
+- `vite build` (even `--mode development`) sets `import.meta.env.PROD`, so
+  the build publishes to the public relays too, not only `VITE_RELAY_URL`.
+  For a local test that may publish (follow, post, even switching a feed
+  tab: it publishes NIP-78 preferences), use `npm run dev` or
+  `NODE_ENV=development`, then check the test pubkey on the public relays.
 
 ## Production
 
