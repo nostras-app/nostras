@@ -2669,6 +2669,24 @@ a.profile-external-identity:hover {
    (not sticky) since this app's whole page scrolls as one document, not a
    nested container — sticky would need a scroll-ancestor this layout
    doesn't have. */
+/* "N likely spam notes hidden · Show" above the Global feed (Feed.tsx). */
+.feed-spam-note {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.feed-spam-toggle {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 .feed-new-pill {
   position: fixed;
   top: 72px;

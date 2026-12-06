@@ -235,9 +235,12 @@ export function Feed() {
   const authors =
     mode === 'following' ? followingPubkeys : activeListD ? (activeList?.pubkeys ?? EMPTY_AUTHORS) : undefined
 
-  const { events, loading, newCount, newCountTruncated, showNew } = useNoteFeed(
+  // Global only: hide likely spam (lib/feedSpam.ts) unless the reader
+  // asked to see it. Following and lists are never filtered.
+  const [showSpam, setShowSpam] = useState(false)
+  const { events, loading, newCount, newCountTruncated, showNew, spamCount } = useNoteFeed(
     authors,
-    { holdNewEvents: true, excludePubkeys: mutedPubkeys },
+    { holdNewEvents: true, excludePubkeys: mutedPubkeys, hideSpam: mode === 'global' && !showSpam },
   )
 
   function handleShowNew() {
@@ -340,6 +343,14 @@ export function Feed() {
             ? 'New note'
             : `${newCount}${newCountTruncated ? '+' : ''} new notes`}
         </button>
+      )}
+      {mode === 'global' && (spamCount > 0 || showSpam) && (
+        <p className="feed-spam-note">
+          {showSpam ? 'Showing notes that look like spam.' : `${spamCount} likely spam ${spamCount === 1 ? 'note' : 'notes'} hidden.`}{' '}
+          <button type="button" className="feed-spam-toggle" onClick={() => setShowSpam((v) => !v)}>
+            {showSpam ? 'Hide them' : 'Show'}
+          </button>
+        </p>
       )}
       {renderBody()}
     </div>

@@ -7,6 +7,7 @@ import { KIND_FORUM_THREAD } from '../lib/forum'
 import { KIND_PODCAST_EPISODE, withTimeout } from '../lib/podcast'
 import { KIND_LISTING } from '../lib/listing'
 import { KIND_JOB_OFFER } from '../lib/job'
+import { looksLikeFeedSpam } from '../lib/feedSpam'
 
 // A page's worth of history, both for the initial subscription's own
 // backlog and for each loadOlder() fetch below.
@@ -75,7 +76,7 @@ const MAX_RENDERED_EVENTS = 200
 // ask.
 export function useNoteFeed(
   authors?: string[],
-  options?: { holdNewEvents?: boolean; excludePubkeys?: string[] },
+  options?: { holdNewEvents?: boolean; excludePubkeys?: string[]; hideSpam?: boolean },
 ) {
   const holdNewEvents = options?.holdNewEvents ?? false
   const [events, setEvents] = useState<NDKEvent[]>([])
@@ -230,14 +231,26 @@ export function useNoteFeed(
   // excludeKey, not options?.excludePubkeys itself, is the real dependency
   // here too — same reason as authorsKey/the ref effect above.
   const excludeSet = useMemo(() => new Set(options?.excludePubkeys ?? []), [excludeKey])
-  const visibleEvents = useMemo(
+  const notMuted = useMemo(
     () => (excludeSet.size === 0 ? events : events.filter((e) => !excludeSet.has(e.pubkey))),
     [events, excludeSet],
   )
-  const visibleNewEvents = useMemo(
-    () => (excludeSet.size === 0 ? newEvents : newEvents.filter((e) => !excludeSet.has(e.pubkey))),
-    [newEvents, excludeSet],
+  // Global-feed spam (lib/feedSpam.ts): hidden only when the caller asks
+  // (Feed.tsx, Global tab, until the reader taps Show). Counted, not
+  // dropped, so the feed can say how many it hid.
+  const hideSpam = options?.hideSpam ?? false
+  const spamCount = useMemo(
+    () => (hideSpam ? notMuted.filter((e) => looksLikeFeedSpam(e.kind, e.content)).length : 0),
+    [notMuted, hideSpam],
   )
+  const visibleEvents = useMemo(
+    () => (spamCount === 0 ? notMuted : notMuted.filter((e) => !looksLikeFeedSpam(e.kind, e.content))),
+    [notMuted, spamCount],
+  )
+  const visibleNewEvents = useMemo(() => {
+    const kept = excludeSet.size === 0 ? newEvents : newEvents.filter((e) => !excludeSet.has(e.pubkey))
+    return hideSpam ? kept.filter((e) => !looksLikeFeedSpam(e.kind, e.content)) : kept
+  }, [newEvents, excludeSet, hideSpam])
 
   const showNew = useCallback(() => {
     setNewEvents((pending) => {
@@ -372,6 +385,7 @@ export function useNoteFeed(
     // for why a mute needs to retroactively hide already-loaded notes,
     // not just block new ones.
     events: visibleEvents,
+    spamCount,
     loading,
     newCount: visibleNewEvents.length,
     // True once the pending buffer has ever hit MAX_RENDERED_EVENTS and
