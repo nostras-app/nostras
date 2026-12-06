@@ -11,7 +11,11 @@ import { makeRelayConnectionFilter } from './relayFilter'
 // literally running on localhost.
 export const localRelayUrl = import.meta.env.VITE_RELAY_URL || 'ws://localhost:7777'
 
-export const publicRelayUrls = ['wss://relay.damus.io', 'wss://relay.primal.net']
+// relay.damus.io was here until 2026-12-06: it refused connections from
+// the operator's network all day (connection reset, then TLS errors), so
+// reads and publishes to it failed. nos.lol (strfry, open writes, no auth)
+// answered reads in ~0.5 s from the same machine.
+export const publicRelayUrls = ['wss://nos.lol', 'wss://relay.primal.net']
 
 // User-added relays (Settings > Relays), persisted in localStorage —
 // included at startup so a reload reconnects to them without the user
