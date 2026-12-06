@@ -31,6 +31,37 @@ import { useActiveUser } from './useActiveUser'
 // the UI can show instead of swallowing them.
 const PUBLISH_TIMEOUT_MS = 8000
 
+// The last follow list seen for each account, so a returning user's
+// Following feed starts at once instead of after the 5 s kind:3 fetch
+// window (2026-12-06: first note at 6-7.6 s, ~5 s of it this fetch). Only
+// the feed reads it: `loading` stays true until the fresh list arrives,
+// so toggle() can never publish a list built from this cached copy.
+const CACHE_PREFIX = 'nostras:follows-cache:'
+
+function readCachedFollows(pubkey: string): string[] | null {
+  try {
+    const raw = localStorage.getItem(CACHE_PREFIX + pubkey)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    return Array.isArray(parsed) && parsed.every((p) => typeof p === 'string') ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+function writeCachedFollows(pubkey: string, pubkeys: string[]) {
+  try {
+    localStorage.setItem(CACHE_PREFIX + pubkey, JSON.stringify(pubkeys))
+  } catch {
+    // Storage full or blocked: the feed just waits for the fetch, as before.
+  }
+}
+
+// Keeps the same array when the contents match, so the feed (keyed on the
+// joined list) doesn't restart when the fresh list equals the cached one.
+function sameOrNext(prev: string[], next: string[]) {
+  return prev.length === next.length && prev.every((p, i) => p === next[i]) ? prev : next
+}
+
 export function useFollowing() {
   const activeUser = useActiveUser()
   const [pubkeys, setPubkeys] = useState<string[]>([])
@@ -73,12 +104,17 @@ export function useFollowing() {
     // fetchLatestReplaceableEvent instead, which always waits the full
     // window and keeps whichever copy has the highest created_at. See
     // that function's own comment for the full mechanism.
+    setPubkeys(readCachedFollows(activeUser.pubkey) ?? [])
     fetchLatestReplaceableEvent({ kinds: [3], authors: [activeUser.pubkey] }, authorQueryRelaySet).then((event) => {
       if (cancelled) return
       const nextTags = event?.tags ?? []
+      const nextPubkeys = nextTags.filter((t) => t[0] === 'p' && !!t[1]).map((t) => t[1])
       setTags(nextTags)
       setContent(event?.content ?? '')
-      setPubkeys(nextTags.filter((t) => t[0] === 'p' && !!t[1]).map((t) => t[1]))
+      setPubkeys((prev) => sameOrNext(prev, nextPubkeys))
+      // Don't cache "nothing found": that's as likely a slow relay as an
+      // empty list, and the next load would show an empty feed at once.
+      if (event) writeCachedFollows(activeUser.pubkey, nextPubkeys)
       setLoading(false)
     })
     return () => {
@@ -104,8 +140,10 @@ export function useFollowing() {
           : [...tags, ['p', pubkey]]
         const event = new NDKEvent(ndk, { kind: 3, tags: nextTags, content })
         await event.publish(devPublishRelaySet, PUBLISH_TIMEOUT_MS)
+        const nextPubkeys = nextTags.filter((t) => t[0] === 'p' && !!t[1]).map((t) => t[1])
         setTags(nextTags)
-        setPubkeys(nextTags.filter((t) => t[0] === 'p' && !!t[1]).map((t) => t[1]))
+        setPubkeys(nextPubkeys)
+        writeCachedFollows(activeUser.pubkey, nextPubkeys)
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Failed to update follow list')
       } finally {
