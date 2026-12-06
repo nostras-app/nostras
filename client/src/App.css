@@ -2259,6 +2259,45 @@ a.profile-external-identity:hover {
   justify-content: center;
 }
 
+/* Login screen pitch and feature chips; new-account profile step (AuthGate.tsx). */
+.auth-gate-pitch {
+  margin: 0;
+  color: var(--text-h);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.auth-gate-features {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.auth-gate-features li {
+  padding: 4px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.auth-gate-avatar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-gate-avatar {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  font-size: 22px;
+}
+
 .auth-gate-nsec {
   font-family: monospace;
   font-size: 13px;

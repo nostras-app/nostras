@@ -1,9 +1,17 @@
-import { useState } from 'react'
-import { ndk } from '../lib/ndk'
+import { useRef, useState } from 'react'
+import { NDKEvent, profileFromEvent } from '@nostr-dev-kit/ndk'
+import { ndk, devPublishRelaySet } from '../lib/ndk'
+import { uploadToBlossom } from '../lib/blossom'
+import { isSecureImageUrl } from '../lib/parseContent'
+import { setCachedProfile } from '../hooks/useProfile'
 import { getActiveIdentitySigner, createIdentity, importIdentity } from '../lib/identities'
 import { connectBunker, connectExtension, hasNip07Extension } from '../lib/remoteSigner'
 
-type Step = 'choice' | 'login' | 'created'
+type Step = 'choice' | 'login' | 'created' | 'profile'
+
+// What NOSTRAS has, shown before the login choice (2026-12-06 newcomer
+// test: the screen talked about keypairs and showed nothing of the app).
+const FEATURES = ['Communities', 'Marketplace', 'Job board', 'Paid articles & podcasts', 'AI tools paid in sats']
 
 export function AuthGate({ onReady }: { onReady: () => void }) {
   const [step, setStep] = useState<Step>('choice')
@@ -15,6 +23,13 @@ export function AuthGate({ onReady }: { onReady: () => void }) {
   const [showImport, setShowImport] = useState(false)
   const [importNsec, setImportNsec] = useState('')
   const [importError, setImportError] = useState<string | null>(null)
+  // Profile step (after "Create new account"): optional, skippable.
+  const [profileName, setProfileName] = useState('')
+  const [profileAbout, setProfileAbout] = useState('')
+  const [profilePicture, setProfilePicture] = useState('')
+  const [profileBusy, setProfileBusy] = useState<'upload' | 'save' | null>(null)
+  const [profileError, setProfileError] = useState<string | null>(null)
+  const pictureInputRef = useRef<HTMLInputElement>(null)
 
   function handleAnonymous() {
     ndk.signer = getActiveIdentitySigner()
@@ -67,6 +82,39 @@ export function AuthGate({ onReady }: { onReady: () => void }) {
     }
   }
 
+  function handlePictureUpload(file: File | undefined) {
+    if (!file) return
+    setProfileBusy('upload')
+    setProfileError(null)
+    uploadToBlossom(file)
+      .then((blob) => setProfilePicture(blob.url))
+      .catch((e) => setProfileError(e instanceof Error ? e.message : 'Upload failed'))
+      .finally(() => setProfileBusy(null))
+  }
+
+  // A brand-new key has no kind:0 yet, so there's nothing to merge with:
+  // publish just what was entered. name and display_name both get the
+  // name, since clients read one or the other.
+  async function handleSaveProfile() {
+    const name = profileName.trim()
+    if (!name) return
+    setProfileBusy('save')
+    setProfileError(null)
+    try {
+      const content: Record<string, string> = { name, display_name: name }
+      if (profileAbout.trim()) content.about = profileAbout.trim()
+      if (isSecureImageUrl(profilePicture)) content.picture = profilePicture
+      const event = new NDKEvent(ndk, { kind: 0, content: JSON.stringify(content) })
+      await event.publish(devPublishRelaySet, 8000)
+      setCachedProfile(event.pubkey, profileFromEvent(event))
+      onReady()
+    } catch (e) {
+      setProfileError(e instanceof Error ? e.message : 'Could not save your profile')
+    } finally {
+      setProfileBusy(null)
+    }
+  }
+
   async function handleCopyNsec() {
     await navigator.clipboard.writeText(newNsec)
     setCopied(true)
@@ -82,10 +130,18 @@ export function AuthGate({ onReady }: { onReady: () => void }) {
 
         {step === 'choice' && (
           <div className="stack">
+            <p className="auth-gate-pitch">
+              A Nostr client with more than a feed. Your keys and your
+              wallet stay yours.
+            </p>
+            <ul className="auth-gate-features" aria-label="What's inside">
+              {FEATURES.map((f) => (
+                <li key={f}>{f}</li>
+              ))}
+            </ul>
             <p className="field-hint">
-              Nostr identity is just a keypair — no account to sign up
-              for. Log in with one you already have, create a new one, or
-              just try the app first.
+              No sign-up: a Nostr identity is just a keypair. Log in with
+              one you have, create one, or look around first.
             </p>
             <div className="stack">
               <button
@@ -107,13 +163,13 @@ export function AuthGate({ onReady }: { onReady: () => void }) {
                 className="btn btn-secondary"
                 onClick={handleAnonymous}
               >
-                Continue anonymously
+                Look around first (no sign-up)
               </button>
             </div>
             <p className="field-hint">
-              Anonymous creates a key stored only in this browser — you
-              can connect a real signer later from Settings, but there's
-              no backup shown for it now.
+              Looking around creates a key stored only in this browser —
+              you can connect a real signer later from Settings, but
+              there's no backup shown for it now.
             </p>
           </div>
         )}
@@ -230,8 +286,76 @@ export function AuthGate({ onReady }: { onReady: () => void }) {
               to any other identity you add later, from Settings &gt;
               Identities.
             </p>
-            <button type="button" className="btn btn-primary" onClick={onReady}>
+            <button type="button" className="btn btn-primary" onClick={() => setStep('profile')}>
               I've saved it — continue
+            </button>
+          </div>
+        )}
+
+        {step === 'profile' && (
+          <div className="stack">
+            <p className="auth-gate-pitch">What should people call you?</p>
+            <p className="field-hint">
+              Optional, and you can change it anytime in your profile. Without
+              a name, your posts show only a long key.
+            </p>
+            <div className="auth-gate-avatar-row">
+              {isSecureImageUrl(profilePicture) ? (
+                <img className="avatar auth-gate-avatar" src={profilePicture} alt="" />
+              ) : (
+                <span className="avatar-fallback auth-gate-avatar">
+                  {profileName.trim().charAt(0).toUpperCase() || '?'}
+                </span>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => pictureInputRef.current?.click()}
+                disabled={profileBusy !== null}
+              >
+                {profileBusy === 'upload' ? 'Uploading…' : profilePicture ? 'Change picture' : 'Add a picture'}
+              </button>
+              <input
+                ref={pictureInputRef}
+                type="file"
+                accept="image/*"
+                hidden
+                onChange={(e) => handlePictureUpload(e.target.files?.[0])}
+              />
+            </div>
+            <input
+              className="input"
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder="Name"
+              maxLength={50}
+              aria-label="Name"
+            />
+            <textarea
+              className="input"
+              value={profileAbout}
+              onChange={(e) => setProfileAbout(e.target.value)}
+              placeholder="A line about you (optional)"
+              rows={2}
+              maxLength={300}
+              aria-label="About"
+            />
+            {profileError && <p className="alert-error">{profileError}</p>}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleSaveProfile}
+              disabled={!profileName.trim() || profileBusy !== null}
+            >
+              {profileBusy === 'save' ? 'Saving…' : 'Save and continue'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={onReady}
+              disabled={profileBusy === 'save'}
+            >
+              Skip for now
             </button>
           </div>
         )}
