@@ -153,5 +153,34 @@ export function useFollowing() {
     [activeUser, pubkeys, tags, content, busy, loading],
   )
 
-  return { pubkeys, isFollowing, toggle, loading, busy, error }
+  // Adds several follows in one kind:3 publish (the starter follows'
+  // "Follow all", StarterFollows.tsx). Same guards as toggle(): never
+  // before the current list has loaded, and only ever appends `p` tags to
+  // it, so nothing already in the list is lost. busy reads 'many'.
+  const followMany = useCallback(
+    async (toAdd: string[]) => {
+      if (!activeUser || busy || loading) return
+      const have = new Set(tags.filter((t) => t[0] === 'p').map((t) => t[1]))
+      const fresh = [...new Set(toAdd)].filter((pk) => pk !== activeUser.pubkey && !have.has(pk))
+      if (fresh.length === 0) return
+      setBusy('many')
+      setError(null)
+      try {
+        const nextTags = [...tags, ...fresh.map((pk) => ['p', pk])]
+        const event = new NDKEvent(ndk, { kind: 3, tags: nextTags, content })
+        await event.publish(devPublishRelaySet, PUBLISH_TIMEOUT_MS)
+        const nextPubkeys = nextTags.filter((t) => t[0] === 'p' && !!t[1]).map((t) => t[1])
+        setTags(nextTags)
+        setPubkeys(nextPubkeys)
+        writeCachedFollows(activeUser.pubkey, nextPubkeys)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Failed to update follow list')
+      } finally {
+        setBusy(null)
+      }
+    },
+    [activeUser, tags, content, busy, loading],
+  )
+
+  return { pubkeys, isFollowing, toggle, followMany, loading, busy, error }
 }

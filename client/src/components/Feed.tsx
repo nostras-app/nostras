@@ -3,6 +3,8 @@ import type { NDKEvent } from '@nostr-dev-kit/ndk'
 import { useProfile } from '../hooks/useProfile'
 import { useNoteFeed } from '../hooks/useNoteFeed'
 import { useFollowing } from '../hooks/useFollowing'
+import { useActiveUser } from '../hooks/useActiveUser'
+import { StarterFollows } from './StarterFollows'
 import { useFollowSets } from '../hooks/useFollowSets'
 import { useMuteList } from '../hooks/useMuteList'
 import { useReferencedNote } from '../hooks/useReferencedNote'
@@ -179,7 +181,19 @@ const EMPTY_AUTHORS: string[] = []
 
 export function Feed() {
   const [mode, setMode] = useState<FeedMode>(loadFeedMode)
-  const { pubkeys: followingPubkeys, loading: followingLoading } = useFollowing()
+  const {
+    pubkeys: followingPubkeys,
+    loading: followingLoading,
+    isFollowing,
+    toggle: toggleFollow,
+    followMany,
+    busy: followBusy,
+    error: followError,
+  } = useFollowing()
+  const activeUser = useActiveUser()
+  // Starter follows (StarterFollows.tsx) on Following until the account
+  // follows a handful of people, so it stays reachable after the first one.
+  const STARTER_UNTIL = 5
   // Real bug caught during verification, not shipped: effects fire on
   // the initial mount too, not just on subsequent changes. Without this
   // guard, a fresh device's very first render — local mode still at
@@ -248,6 +262,8 @@ export function Feed() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const showStarter = mode === 'following' && !followingLoading && followingPubkeys.length < STARTER_UNTIL
+
   function renderBody() {
     if (activeListD) {
       if (!activeList) return <FeedSkeleton />
@@ -260,15 +276,10 @@ export function Feed() {
         )
       }
     }
-    if (mode === 'following' && !followingLoading && followingPubkeys.length === 0) {
-      return (
-        <div className="feed-empty">
-          <p>You're not following anyone yet.</p>
-          <p className="feed-empty-hint">
-            Visit a profile and hit Follow to see their notes here.
-          </p>
-        </div>
-      )
+    if (mode === 'following' && followingPubkeys.length === 0) {
+      // Still fetching the follow list: a skeleton, not "nobody posted".
+      // Fetched and empty: the starter card above is the whole body.
+      return followingLoading ? <FeedSkeleton /> : null
     }
 
     if (loading && events.length === 0) {
@@ -351,6 +362,17 @@ export function Feed() {
             {showSpam ? 'Hide them' : 'Show'}
           </button>
         </p>
+      )}
+      {showStarter && (
+        <StarterFollows
+          isFollowing={isFollowing}
+          toggle={toggleFollow}
+          followMany={followMany}
+          loading={followingLoading}
+          busy={followBusy}
+          error={followError}
+          selfPubkey={activeUser?.pubkey}
+        />
       )}
       {renderBody()}
     </div>
