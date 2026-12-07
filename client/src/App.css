@@ -2350,12 +2350,15 @@ a.profile-external-identity:hover {
   background: var(--bg);
 }
 
+/* flex-basis 180px: on a phone the buttons wrap to a second line instead of
+   squeezing the name and npub down to "Identi…" / "npub…" (seen in the
+   Android app, 2026-12-07). */
 .identity-row-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 180px;
 }
 
 .identity-label-input {
@@ -2366,6 +2369,7 @@ a.profile-external-identity:hover {
   font-weight: 600;
   color: var(--text);
   min-width: 0;
+  width: 100%;
 }
 
 .identity-label-input:focus {
