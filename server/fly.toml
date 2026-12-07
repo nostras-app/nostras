@@ -53,6 +53,7 @@ primary_region = "fra"
   NOSTRAS_ANALYTICS_PATH            = "/data/analytics.json"
   NOSTRAS_PUSH_SUBSCRIPTIONS_PATH   = "/data/push-subscriptions.json"
   NOSTRAS_HEAPWATCH_DIR             = "/data/heapdumps"
+  NOSTRAS_HEAPWATCH_MB              = "1200"
   # Real bug found live (2026-08-16), the exact same class as the comment
   # above -- NOSTRAS_WAITLIST_PATH was never set here, so the waitlist
   # store had been living on the container's ephemeral filesystem since
