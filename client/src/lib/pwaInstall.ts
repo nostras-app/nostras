@@ -52,6 +52,13 @@ export function useInstallPrompt() {
   return useSyncExternalStore(subscribe, () => state)
 }
 
+// Inside an Android WebView, e.g. the Zapstore APK (goapk wraps the PWA
+// in one): there's nothing to install, the user already has the app.
+// Android's WebView puts "; wv)" in its user agent; Chrome itself doesn't.
+export function isAndroidWebView(): boolean {
+  return typeof navigator !== 'undefined' && /; wv\)/.test(navigator.userAgent)
+}
+
 export function isIOS(): boolean {
   return /iPad|iPhone|iPod/.test(navigator.userAgent)
 }

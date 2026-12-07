@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { isIOS, promptInstall, useInstallPrompt } from '../lib/pwaInstall'
+import { isAndroidWebView, isIOS, promptInstall, useInstallPrompt } from '../lib/pwaInstall'
 
 export function InstallPwaSettings() {
   const { deferredPrompt, installed } = useInstallPrompt()
@@ -10,7 +10,7 @@ export function InstallPwaSettings() {
     if (outcome === 'dismissed') setDismissedResult(true)
   }
 
-  if (installed) {
+  if (installed || isAndroidWebView()) {
     return <p className="field-hint">NOSTRAS is installed on this device.</p>
   }
 
