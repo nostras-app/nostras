@@ -20,7 +20,9 @@ RUN (curl -fsSL -o /tmp/geoip.mmdb.gz "https://download.db-ip.com/free/dbip-coun
       || curl -fsSL -o /tmp/geoip.mmdb.gz "https://download.db-ip.com/free/dbip-country-lite-$(date -d '-1 month' +%Y-%m).mmdb.gz") \
     && gunzip -c /tmp/geoip.mmdb.gz > /geoip-country-lite.mmdb
 
-FROM golang:1.26-alpine AS build
+# Pinned to a patch release so the standard library fixes are certain (a
+# cached golang:1.26-alpine layer could be older). Bump with security fixes.
+FROM golang:1.26.12-alpine AS build
 WORKDIR /src
 
 # go.mod has a local `replace` directive pointing at internal/khatrufork/
