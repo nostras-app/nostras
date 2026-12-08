@@ -61,6 +61,8 @@ export async function verifyAndExtractOwnerMessage(wrap, signer, ownerPubkeyHex)
 // comment: NDK does not automatically resend an existing subscription's
 // REQ to a relay that reconnects, which was found live to cause a real
 // missed message, not a hypothetical edge case).
+const STALE_MESSAGE_SEC = 7 * 24 * 60 * 60
+
 export function subscribeToInbox(ndk, agentPubkeyHex, ownerPubkeyHex, signer, onOwnerMessage) {
   const sub = ndk.subscribe(
     { kinds: [1059], '#p': [agentPubkeyHex], since: getSinceFloor() },
@@ -77,7 +79,7 @@ export function subscribeToInbox(ndk, agentPubkeyHex, ownerPubkeyHex, signer, on
       // so a restart doesn't keep re-attempting the same non-actionable
       // wrap forever. rumorCreatedAt is null for undecrypted wraps —
       // fall back to now for pruning purposes only, no functional effect.
-      markWrapProcessed(wrap.id, result.rumorCreatedAt ?? Math.floor(Date.now() / 1000))
+      markWrapProcessed(wrap.id, Math.floor(Date.now() / 1000))
       return
     }
 
@@ -85,6 +87,15 @@ export function subscribeToInbox(ndk, agentPubkeyHex, ownerPubkeyHex, signer, on
     // must not cause this exact message to be replayed into a second,
     // duplicate turn on restart.
     markWrapProcessed(wrap.id, result.rumorCreatedAt)
+    // The dedup sets are pruned 30 days after a message's created_at, but
+    // relays keep the wrap and the subscription's since floor is fixed, so
+    // a message older than that came back on every resubscribe as if new.
+    // Owner commands that old are never meant to run: drop them.
+    const nowSec = Math.floor(Date.now() / 1000)
+    if (result.rumorCreatedAt < nowSec - STALE_MESSAGE_SEC) {
+      log.info('Skipped stale DM (older than 7 days)', { rumorId: result.rumorId })
+      return
+    }
     if (result.rumorId && hasProcessedRumor(result.rumorId)) {
       log.info('Skipped duplicate DM (same message, different wrap)', { rumorId: result.rumorId })
       return
