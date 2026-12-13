@@ -3517,6 +3517,22 @@ a.profile-external-identity:hover {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* A long name with no spaces ("Chuck_Chord_Banters_Weekly_Top_10_…")
+   ran out of the card on an iPhone (2026-12-13): truncate it like the
+   description below it. */
+.communities-group-card-body .feed-item-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.communities-group-card > .avatar,
+.communities-group-card > .avatar-fallback {
+  flex: none;
 }
 
 .communities-group-card-about {
