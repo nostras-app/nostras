@@ -10,12 +10,18 @@ export type MediaAttachment = {
   file: File
   status: 'uploading' | 'done' | 'error'
   url?: string
+  // Extra tags from the uploader (kind:15 decryption key etc.).
+  tags?: string[][]
   error?: string
 }
 
+type Uploader = (file: File) => Promise<{ url: string; tags?: string[][] }>
+
+const plainUpload: Uploader = (file) => uploadToBlossom(file)
+
 export const MEDIA_ACCEPT = 'image/*,video/*,audio/*'
 
-export function useMediaAttachments() {
+export function useMediaAttachments(upload: Uploader = plainUpload) {
   const [attachments, setAttachments] = useState<MediaAttachment[]>([])
 
   function addFiles(files: FileList | null) {
@@ -23,9 +29,11 @@ export function useMediaAttachments() {
     for (const file of Array.from(files)) {
       const id = `${file.name}-${file.size}-${Date.now()}-${Math.random()}`
       setAttachments((prev) => [...prev, { id, file, status: 'uploading' }])
-      uploadToBlossom(file)
-        .then((blob) => {
-          setAttachments((prev) => prev.map((a) => (a.id === id ? { ...a, status: 'done', url: blob.url } : a)))
+      upload(file)
+        .then((result) => {
+          setAttachments((prev) =>
+            prev.map((a) => (a.id === id ? { ...a, status: 'done', url: result.url, tags: result.tags } : a)),
+          )
         })
         .catch((e) => {
           setAttachments((prev) =>
@@ -45,6 +53,7 @@ export function useMediaAttachments() {
     setAttachments([])
   }
 
+  const done = attachments.filter((a) => a.status === 'done')
   const urls = attachments.filter((a) => a.status === 'done').map((a) => a.url as string)
   const uploading = attachments.some((a) => a.status === 'uploading')
 
@@ -53,5 +62,5 @@ export function useMediaAttachments() {
     return [text.trim(), ...urls].filter(Boolean).join('\n\n')
   }
 
-  return { attachments, addFiles, remove, clear, urls, uploading, withMedia }
+  return { attachments, addFiles, remove, clear, done, urls, uploading, withMedia }
 }

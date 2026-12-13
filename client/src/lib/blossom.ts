@@ -32,7 +32,7 @@ export type BlobDescriptor = {
 // variants Chrome can't rasterize) falls back to the original file
 // rather than blocking the upload — same degrade-gracefully posture as
 // every other third-party-input path in this app.
-async function stripExifFromImage(file: File): Promise<File> {
+export async function stripExifFromImage(file: File): Promise<File> {
   if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') {
     return file
   }
@@ -120,13 +120,13 @@ function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promi
   })
 }
 
-export async function uploadToBlossom(file: File): Promise<BlobDescriptor> {
+export async function uploadToBlossom(file: File, server = BLOSSOM_SERVER): Promise<BlobDescriptor> {
   const uploadFile = await stripExifFromImage(file)
   const sha256 = await sha256Hex(uploadFile)
   const authHeader = await buildBlossomAuthHeader(sha256)
 
   const res = await withTimeout(
-    fetch(`${BLOSSOM_SERVER}/upload`, {
+    fetch(`${server}/upload`, {
       method: 'PUT',
       headers: {
         Authorization: authHeader,

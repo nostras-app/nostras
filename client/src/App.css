@@ -2664,6 +2664,12 @@ a.profile-external-identity:hover {
   width: min(320px, 100%);
 }
 
+.dm-file-status {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.85;
+}
+
 .dm-bubble-peer {
   align-self: flex-start;
   background: var(--bg-card);

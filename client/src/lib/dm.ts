@@ -18,6 +18,9 @@ export type DecryptedDm = {
   recipientPubkey: string
   content: string
   createdAt: number
+  // 14 = chat message, 15 = encrypted file message (lib/dmFiles.ts).
+  kind: number
+  tags: string[][]
 }
 
 export const DM_RELAY_LIST_KIND = 10050
@@ -106,7 +109,22 @@ const isAllowedRelayUrl = makeRelayConnectionFilter(localRelayUrl)
 // haven't published one. Returns [] (not a throw) if neither exists or
 // the lookup fails — sendDirectMessage still works via devPublishRelaySet
 // alone in that case, just with the same local-only reach it always had.
+//
+// Cached per recipient (2026-12-14): a message with files sends one
+// kind:14 plus one kind:15 per file, and each lookup can wait out the
+// full replaceable-event window (~15 s with no relay list), so the
+// waits added up. A found list is kept 5 minutes, an empty one 1 minute.
+const dmRelayCache = new Map<string, { relays: string[]; at: number }>()
+
 export async function discoverRecipientDmRelays(pubkey: string): Promise<string[]> {
+  const cached = dmRelayCache.get(pubkey)
+  if (cached && Date.now() - cached.at < (cached.relays.length > 0 ? 300_000 : 60_000)) return cached.relays
+  const relays = await lookupRecipientDmRelays(pubkey)
+  dmRelayCache.set(pubkey, { relays, at: Date.now() })
+  return relays
+}
+
+async function lookupRecipientDmRelays(pubkey: string): Promise<string[]> {
   try {
     // Scoped to authorQueryRelaySet — same unscoped-authors-filter bug
     // class already found and fixed elsewhere in this app (see
@@ -150,14 +168,23 @@ export async function discoverRecipientDmRelays(pubkey: string): Promise<string[
 // NIP-17 expects a copy of the gift wrap addressed to the sender too, so
 // a conversation still shows the sender's own sent messages on reload —
 // without this, only the recipient's copy would ever decrypt for us.
-export async function sendDirectMessage(recipient: NDKUser, content: string): Promise<void> {
+//
+// `kind`/`extraTags` send a NIP-17 kind:15 file message (content = the
+// encrypted file's URL, tags from encryptAndUploadFile) through the same
+// seal/wrap/publish path.
+export async function sendDirectMessage(
+  recipient: NDKUser,
+  content: string,
+  kind = 14,
+  extraTags: string[][] = [],
+): Promise<void> {
   const me = ndk.activeUser
   if (!ndk.signer || !me) throw new Error('No signer connected')
 
   const rumor = new NDKEvent(ndk, {
-    kind: 14,
+    kind,
     content,
-    tags: [['p', recipient.pubkey]],
+    tags: [['p', recipient.pubkey], ...extraTags],
     created_at: Math.floor(Date.now() / 1000),
   })
 
@@ -203,6 +230,8 @@ export async function decryptGiftWrap(wrap: NDKEvent): Promise<DecryptedDm | nul
       // display.
       createdAt: rumor.created_at ?? 0,
       content: rumor.content,
+      kind: rumor.kind ?? 14,
+      tags: rumor.tags,
     }
   } catch {
     return null

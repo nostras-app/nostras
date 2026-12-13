@@ -10,6 +10,8 @@ import { formatRelativeTime } from '../lib/time'
 import { ArrowLeftIcon, ImageIcon, MessageSquareIcon, TrashIcon, XIcon } from './icons'
 import { NoteContent } from './NoteContent'
 import { useMediaAttachments, MEDIA_ACCEPT } from '../hooks/useMediaAttachments'
+import { encryptAndUploadFile, dmFileLabel, DM_FILE_KIND } from '../lib/dmFiles'
+import { EncryptedDmFile } from './EncryptedDmFile'
 import { hideDmMessage, clearDmConversation } from '../lib/dmHidden'
 import { publishCurrentPreferences } from '../lib/appData'
 import { isSecureImageUrl } from '../lib/parseContent'
@@ -99,7 +101,11 @@ function ConversationRow({
               {formatRelativeTime(conversation.lastMessage.createdAt)}
             </span>
           </div>
-          <p className="dm-conversation-preview">{conversation.lastMessage.content}</p>
+          <p className="dm-conversation-preview">
+            {conversation.lastMessage.kind === DM_FILE_KIND
+              ? dmFileLabel(conversation.lastMessage.tags)
+              : conversation.lastMessage.content}
+          </p>
         </div>
       </button>
     </li>
@@ -126,7 +132,8 @@ function Thread({
   const [error, setError] = useState(false)
   const [npubCopied, setNpubCopied] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
-  const media = useMediaAttachments()
+  // Files are encrypted before upload and sent as NIP-17 kind:15 messages.
+  const media = useMediaAttachments(encryptAndUploadFile)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Deletions only affect this user's view (see lib/dmHidden.ts) and sync
@@ -154,15 +161,20 @@ function Thread({
   }
 
   async function handleSend() {
-    const trimmed = media.withMedia(draft)
-    if (!trimmed || sending || media.uploading) return
+    const trimmed = draft.trim()
+    const files = media.done
+    if ((!trimmed && files.length === 0) || sending || media.uploading) return
     setSending(true)
     setError(false)
     try {
       const recipient = ndk.getUser({ pubkey: peerPubkey })
-      await sendDirectMessage(recipient, trimmed)
+      // Text first, then one kind:15 message per file, in order.
+      if (trimmed) await sendDirectMessage(recipient, trimmed)
       setDraft('')
-      media.clear()
+      for (const f of files) {
+        await sendDirectMessage(recipient, f.url as string, DM_FILE_KIND, f.tags ?? [])
+        media.remove(f.id)
+      }
     } catch {
       setError(true)
     } finally {
@@ -244,7 +256,11 @@ function Thread({
                 (Blossom URLs in the message) play inline; links and
                 nostr: mentions become tappable. */}
             <div className="dm-bubble-content">
-              <NoteContent content={msg.content} />
+              {msg.kind === DM_FILE_KIND ? (
+                <EncryptedDmFile url={msg.content} tags={msg.tags} />
+              ) : (
+                <NoteContent content={msg.content} />
+              )}
             </div>
             <div className="dm-bubble-footer">
               <span className="dm-bubble-time">{formatRelativeTime(msg.createdAt)}</span>
@@ -287,12 +303,9 @@ function Thread({
                 </button>
               </div>
             ))}
-            {/* The message is encrypted (NIP-17); the file is not. It sits
-                on a public Blossom server and the link goes inside the
-                encrypted message, so say so before it's sent. */}
             <p className="field-hint">
-              The message is encrypted, the file isn't: it's stored on a public media server, and anyone
-              who gets the link can open it.
+              Files are encrypted before upload; only you and the other person can open them. Apps without
+              encrypted-file support (NIP-17) show a link that won't open.
             </p>
           </div>
         )}
@@ -321,7 +334,7 @@ function Thread({
             type="button"
             className="btn btn-primary btn-sm"
             onClick={handleSend}
-            disabled={sending || media.uploading || !media.withMedia(draft)}
+            disabled={sending || media.uploading || (!draft.trim() && media.done.length === 0)}
           >
             {sending ? 'Sending…' : media.uploading ? 'Uploading…' : 'Send'}
           </button>
