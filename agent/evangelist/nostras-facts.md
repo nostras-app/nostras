@@ -34,6 +34,15 @@ repo. If unsure, don't say it.
   verification, NIP-65 relay lists, content warnings (NIP-36), custom emoji
   (NIP-30), proof of work (NIP-13).
 
+## Help and feedback
+- The Nostras Users community (an open NIP-29 group on wss://nostras.app):
+  https://app.nostras.app/?group=f2f30fc6-e07b-4912-9fdb-030bb933deee
+  For questions, bugs and ideas about NOSTRAS. Anyone can post there
+  without joining; the developer (MMO) reads every post. It's small and
+  was restarted for this job on 2026-12-13: run the community command for
+  its real numbers before saying anything about activity.
+- Bugs can also go to https://github.com/nostras-app/nostras/issues.
+
 ## Tone
 - Concrete over hype. Show a feature, not adjectives.
 - No price talk, no tokens, no "to the moon".

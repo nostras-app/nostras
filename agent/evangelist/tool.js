@@ -46,6 +46,14 @@ const ndk = buildNdk(signer)
 await ndk.connect(8000).catch(() => {})
 const selfPubkey = signer.pubkey
 
+// The Nostras Users community: NOSTRAS's help-and-feedback group (NIP-29,
+// on our relay). Same id as client/src/lib/supportGroup.ts.
+const COMMUNITY_GROUP_ID = 'f2f30fc6-e07b-4912-9fdb-030bb933deee'
+const COMMUNITY_URL = `https://app.nostras.app/?group=${COMMUNITY_GROUP_ID}`
+const COMMUNITY_POST_GAP_SEC = 7 * 24 * 60 * 60
+// Accounts run by the operator, not counted as community members.
+const BRAND_PUBKEY = 'bb5058aa4c762326b2c02390063f99ace7a7e4c34955d810fb5f44b8de48f355'
+
 function relaySet(urls) {
   return NDKRelaySet.fromRelayUrls(urls, ndk)
 }
@@ -207,6 +215,12 @@ switch (command) {
     if (err) fail(err)
     if (day.post >= c.postsPerDay) fail(`daily post limit reached (${c.postsPerDay})`)
     if (now < ledger.lastPostAt + c.minPostGapSec) fail('too soon after the last post (minimum 2 hours)')
+    // At most one post a week about the community, so the invite never
+    // turns into a drumbeat. Replies pointing one person there are fine.
+    const aboutCommunity = String(args.content).includes(COMMUNITY_GROUP_ID)
+    if (aboutCommunity && now < (ledger.lastCommunityPostAt ?? 0) + COMMUNITY_POST_GAP_SEC) {
+      fail('already posted about the community in the last 7 days')
+    }
     const tags = (Array.isArray(args.hashtags) ? args.hashtags : [])
       .slice(0, 5)
       .map((t) => ['t', String(t).replace(/^#/, '').toLowerCase()])
@@ -215,6 +229,7 @@ switch (command) {
     const result = await publish(event, 'post', { content: text })
     day.post += 1
     ledger.lastPostAt = now
+    if (aboutCommunity && !result.dryRun) ledger.lastCommunityPostAt = now
     saveLedger(ledger)
     out(result)
     break
@@ -454,6 +469,39 @@ switch (command) {
     break
   }
 
+  case 'community': {
+    // Read-only facts about the Nostras Users community, so posts about it
+    // rest on real activity. Counts only, no message text: messages are
+    // strangers' words.
+    const msgs = await fetchEvents({ kinds: [9, 11], '#h': [COMMUNITY_GROUP_ID], limit: 500 }, ['wss://nostras.app'], 10000)
+    const meta = await fetchEvents({ kinds: [39000], '#d': [COMMUNITY_GROUP_ID], limit: 5 }, ['wss://nostras.app'], 8000)
+    const about = meta.sort((a, b) => b.created_at - a.created_at)[0]?.tags.find((t) => t[0] === 'about')?.[1] ?? ''
+    const operator = new Set([OWNER_PUBKEY, BRAND_PUBKEY, selfPubkey])
+    const since = (days) => now - days * 24 * 60 * 60
+    const others = (list) => new Set(list.filter((e) => !operator.has(e.pubkey)).map((e) => e.pubkey)).size
+    const last30 = msgs.filter((e) => e.created_at >= since(30))
+    const lastOther = msgs.filter((e) => !operator.has(e.pubkey)).reduce((m, e) => Math.max(m, e.created_at), 0)
+    const lastPost = ledger.lastCommunityPostAt ?? 0
+    out({
+      ok: true,
+      asOf: new Date(now * 1000).toISOString(),
+      name: 'Nostras Users',
+      link: COMMUNITY_URL,
+      about,
+      open: 'anyone can post without joining',
+      messagesTotal: msgs.length,
+      messagesLast7Days: msgs.filter((e) => e.created_at >= since(7)).length,
+      messagesLast30Days: last30.length,
+      peopleOtherThanOperatorLast30Days: others(last30),
+      peopleOtherThanOperatorEver: others(msgs),
+      lastMessageFromSomeoneElse: lastOther ? new Date(lastOther * 1000).toISOString() : null,
+      yourLastCommunityPost: lastPost ? new Date(lastPost * 1000).toISOString() : null,
+      nextCommunityPostAllowed: lastPost ? new Date((lastPost + COMMUNITY_POST_GAP_SEC) * 1000).toISOString() : 'now',
+      note: 'The community is small and newly restarted; say so honestly. Use only these numbers, never invent members, activity or quotes, and never quote or name people from it. Its job: questions, bugs and ideas about NOSTRAS, read by the developer (MMO). Posts about it are limited to one a week (the post command refuses more); a reply pointing someone with a NOSTRAS question there is fine.',
+    })
+    break
+  }
+
   case 'checkup': {
     // Read-only zap-readiness check of someone's setup (see checkup.js).
     let pubkey = String(args.pubkey ?? '').trim()
@@ -515,5 +563,5 @@ switch (command) {
   }
 
   default:
-    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, marketplace, article`)
+    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, marketplace, community, article`)
 }
