@@ -2504,6 +2504,9 @@ a.profile-external-identity:hover {
 }
 
 .dm-conversation-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -2637,6 +2640,28 @@ a.profile-external-identity:hover {
 .dm-bubble p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.dm-bubble-content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* Bubble text keeps the bubble's own colour (white on the gradient for
+   own messages), and media fills the bubble at a readable size. */
+.dm-bubble-content .feed-item-content {
+  color: inherit;
+}
+
+.dm-bubble-own .dm-bubble-content .note-link,
+.dm-bubble-own .dm-bubble-content .mention-link {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.dm-bubble-content .note-media {
+  width: min(320px, 100%);
 }
 
 .dm-bubble-peer {

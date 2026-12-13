@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { nip19 } from '@nostr-dev-kit/ndk'
 import { ndk } from '../lib/ndk'
 import { useActiveUser } from '../hooks/useActiveUser'
@@ -7,7 +7,9 @@ import { viewProfile } from '../lib/navigation'
 import type { Conversation } from '../hooks/useDirectMessages'
 import { sendDirectMessage } from '../lib/dm'
 import { formatRelativeTime } from '../lib/time'
-import { ArrowLeftIcon, MessageSquareIcon, TrashIcon } from './icons'
+import { ArrowLeftIcon, ImageIcon, MessageSquareIcon, TrashIcon, XIcon } from './icons'
+import { NoteContent } from './NoteContent'
+import { useMediaAttachments, MEDIA_ACCEPT } from '../hooks/useMediaAttachments'
 import { hideDmMessage, clearDmConversation } from '../lib/dmHidden'
 import { publishCurrentPreferences } from '../lib/appData'
 import { isSecureImageUrl } from '../lib/parseContent'
@@ -124,6 +126,8 @@ function Thread({
   const [error, setError] = useState(false)
   const [npubCopied, setNpubCopied] = useState(false)
   const [confirmClear, setConfirmClear] = useState(false)
+  const media = useMediaAttachments()
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   // Deletions only affect this user's view (see lib/dmHidden.ts) and sync
   // to their other devices through NIP-78 app data.
@@ -150,14 +154,15 @@ function Thread({
   }
 
   async function handleSend() {
-    const trimmed = draft.trim()
-    if (!trimmed || sending) return
+    const trimmed = media.withMedia(draft)
+    if (!trimmed || sending || media.uploading) return
     setSending(true)
     setError(false)
     try {
       const recipient = ndk.getUser({ pubkey: peerPubkey })
       await sendDirectMessage(recipient, trimmed)
       setDraft('')
+      media.clear()
     } catch {
       setError(true)
     } finally {
@@ -235,7 +240,12 @@ function Thread({
               msg.senderPubkey === activeUser?.pubkey ? ' dm-bubble-own' : ' dm-bubble-peer'
             }`}
           >
-            <p>{msg.content}</p>
+            {/* NoteContent (2026-12-14): attached photos, video and audio
+                (Blossom URLs in the message) play inline; links and
+                nostr: mentions become tappable. */}
+            <div className="dm-bubble-content">
+              <NoteContent content={msg.content} />
+            </div>
             <div className="dm-bubble-footer">
               <span className="dm-bubble-time">{formatRelativeTime(msg.createdAt)}</span>
               <button
@@ -260,14 +270,60 @@ function Thread({
           placeholder="Write a message…"
           rows={2}
         />
+        {media.attachments.length > 0 && (
+          <div className="composer-attachments">
+            {media.attachments.map((a) => (
+              <div key={a.id} className="composer-attachment-chip">
+                {a.status === 'uploading' && <span>Uploading {a.file.name}…</span>}
+                {a.status === 'done' && <span>✓ {a.file.name}</span>}
+                {a.status === 'error' && <span className="alert-error">{a.error}</span>}
+                <button
+                  type="button"
+                  className="composer-attachment-remove"
+                  onClick={() => media.remove(a.id)}
+                  title="Remove"
+                >
+                  <XIcon />
+                </button>
+              </div>
+            ))}
+            {/* The message is encrypted (NIP-17); the file is not. It sits
+                on a public Blossom server and the link goes inside the
+                encrypted message, so say so before it's sent. */}
+            <p className="field-hint">
+              The message is encrypted, the file isn't: it's stored on a public media server, and anyone
+              who gets the link can open it.
+            </p>
+          </div>
+        )}
         <div className="btn-row">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={MEDIA_ACCEPT}
+            multiple
+            hidden
+            onChange={(e) => {
+              media.addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm composer-attach-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach photo, video or audio"
+            aria-label="Attach photo, video or audio"
+          >
+            <ImageIcon />
+          </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={handleSend}
-            disabled={sending || !draft.trim()}
+            disabled={sending || media.uploading || !media.withMedia(draft)}
           >
-            {sending ? 'Sending…' : 'Send'}
+            {sending ? 'Sending…' : media.uploading ? 'Uploading…' : 'Send'}
           </button>
         </div>
         {error && <p className="alert-error">Couldn't send — check the recipient and try again.</p>}
