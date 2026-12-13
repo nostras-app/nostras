@@ -1232,8 +1232,11 @@ func handleJobCompletionPaymentJob(ctx context.Context, relay *nostr.Relay, sk s
 		return
 	}
 
-	if statusTag := jobOffer.Tags.Find("status"); len(statusTag) >= 2 && statusTag[1] == "paid" {
-		publishFeedback(ctx, relay, sk, req, "error", "this job has already been marked paid")
+	// Only an open job can be paid: "paid" means it's done, and "closed"
+	// (2026-12-13) means the poster ended it without paying through it.
+	// A job with no status tag is open.
+	if statusTag := jobOffer.Tags.Find("status"); len(statusTag) >= 2 && statusTag[1] != "open" {
+		publishFeedback(ctx, relay, sk, req, "error", fmt.Sprintf("this job is %s, so it can no longer be paid", statusTag[1]))
 		return
 	}
 
@@ -1304,7 +1307,8 @@ func handleJobCompletionPaymentJob(ctx context.Context, relay *nostr.Relay, sk s
 
 	publishFeedback(ctx, relay, sk, req, "processing", "")
 
-	receiptID, err := publishJobPaymentLabel(ctx, relay, sk, jobID, workerPubkey, rewardSats, preimage)
+	jobAddress := fmt.Sprintf("%d:%s:%s", kindJobOffer, jobOffer.PubKey, jobOffer.Tags.GetD())
+	receiptID, err := publishJobPaymentLabel(ctx, relay, sk, jobID, jobAddress, workerPubkey, rewardSats, preimage)
 	if err != nil {
 		publishFeedback(ctx, relay, sk, req, "error", "worker payment received, but the receipt could not be published — please contact support")
 		return
@@ -1327,7 +1331,10 @@ func handleJobCompletionPaymentJob(ctx context.Context, relay *nostr.Relay, sk s
 // too: it cannot sign as the job offer's own poster to mark it "paid"
 // directly, so this receipt is independent, real evidence of the
 // payment rather than a state change to the offer itself.
-func publishJobPaymentLabel(ctx context.Context, relay *nostr.Relay, sk, jobID, workerPubkey string, amountSats int64, preimage string) (string, error) {
+// The `a` tag (2026-12-13) names the job's address, so clients find the
+// receipt after the poster republishes the job with a new status (which
+// gives it a new event id; `e` names the version that was paid).
+func publishJobPaymentLabel(ctx context.Context, relay *nostr.Relay, sk, jobID, jobAddress, workerPubkey string, amountSats int64, preimage string) (string, error) {
 	evt := nostr.Event{
 		Kind:    kindLabel,
 		Content: fmt.Sprintf("Payment of %d sats confirmed for this job, paid to %s at %s.", amountSats, workerPubkey, time.Now().UTC().Format(time.RFC3339)),
@@ -1335,6 +1342,7 @@ func publishJobPaymentLabel(ctx context.Context, relay *nostr.Relay, sk, jobID, 
 			{"L", marketplaceLabelNamespace},
 			{"l", "job-paid", marketplaceLabelNamespace},
 			{"e", jobID},
+			{"a", jobAddress},
 			{"p", workerPubkey},
 			{"preimage", preimage},
 		},

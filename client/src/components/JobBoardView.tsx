@@ -71,6 +71,9 @@ export function JobBoardView() {
   }, [events])
 
   const open = latestByAddress.filter((e) => parseJobMeta(e).status === 'open')
+  // Paid and closed jobs stay public (2026-12-13): a poster who closes a
+  // job after collecting applications is visible here, not hidden.
+  const past = latestByAddress.filter((e) => parseJobMeta(e).status !== 'open')
 
   const categories = useMemo(() => {
     const set = new Set<string>()
@@ -149,6 +152,18 @@ export function JobBoardView() {
             <JobOfferCard key={event.id} event={event} />
           ))}
         </ul>
+      )}
+
+      {past.length > 0 && (
+        <section className="job-board-past">
+          <h3 className="search-section-title">Past jobs</h3>
+          <p className="field-hint">Paid or closed by their posters. Open one to see its applications and payment receipts.</p>
+          <ul className="feed">
+            {past.map((event) => (
+              <JobOfferCard key={event.id} event={event} />
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   )

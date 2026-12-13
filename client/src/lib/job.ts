@@ -3,6 +3,7 @@ import { ndk, devPublishRelaySet, authorQueryRelaySet, localRelaySet } from './n
 import { fetchLatestReplaceableEvent } from './fetchLatestReplaceable'
 import { withTimeout } from './podcast'
 import { requestDvmJob, type DvmJobUpdate } from './dvm'
+import { fetchNewestDvmAnnouncement } from './dvmAnnouncement'
 
 // A NOSTRAS-specific job board offer. Deliberately a separate kind from
 // NIP-99's classified listing (30402), not a reuse of it with a "t:job"
@@ -38,13 +39,24 @@ export const KIND_JOB_RESULT_COMPLETION_PAYMENT = 6908
 const PUBLISH_TIMEOUT_MS = 8000
 const FETCH_TIMEOUT_MS = 8000
 
+// 'closed' (2026-12-13): the poster ended the job without paying anyone
+// through it. Closed and paid jobs stay public under "Past jobs" with
+// their applications, so a poster who collects work and walks away is
+// visible to everyone; the board's open list only advertises jobs that
+// can still pay. The DVM refuses payment for a job that isn't open.
+export type JobStatus = 'open' | 'paid' | 'closed'
+
+function parseJobStatus(value: string | undefined): JobStatus {
+  return value === 'paid' || value === 'closed' ? value : 'open'
+}
+
 export type JobMeta = {
   title: string
   description: string
   rewardAmount: string
   rewardCurrency: string
   categories: string[]
-  status: 'open' | 'paid'
+  status: JobStatus
   publishedAt: number | null
 }
 
@@ -58,7 +70,7 @@ export function parseJobMeta(event: NDKEvent): JobMeta {
     rewardAmount: rewardTag?.[1] ?? '',
     rewardCurrency: rewardTag?.[2] ?? '',
     categories: event.tags.filter((t) => t[0] === 't' && t[1]).map((t) => t[1]),
-    status: tag('status')?.[1] === 'paid' ? 'paid' : 'open',
+    status: parseJobStatus(tag('status')?.[1]),
     publishedAt: publishedAtTag ? Number(publishedAtTag) : null,
   }
 }
@@ -100,7 +112,7 @@ export async function publishJobOffer(input: PublishJobInput): Promise<NDKEvent>
 // doesn't explicitly touch.
 export async function publishJobStatusUpdate(
   event: NDKEvent,
-  status: 'open' | 'paid',
+  status: JobStatus,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   const dTag = event.tags.find((t) => t[0] === 'd')?.[1]
   if (!dTag) return { ok: false, error: 'This job has no d tag — cannot edit it' }
@@ -150,4 +162,39 @@ export function requestJobCompletionPayment(
     onUpdate,
     relaySet: localRelaySet,
   })
+}
+
+// Public payment receipts for a job: the NIP-32 labels (kind:1985,
+// l=job-paid) the NOSTRAS DVM signs after it has seen the worker's
+// invoice settle (server/cmd/dvm/main.go publishJobPaymentLabel). Only
+// labels signed by the DVM's own identity (its newest NIP-89
+// announcement) count, so a poster can't fake one. Matched by the job's
+// address (receipts since 2026-12-13 carry an `a` tag) or by this exact
+// version's id (older receipts only have `e`). "Mark as paid" alone is a
+// claim; a receipt is evidence.
+export type JobPaymentReceipt = { id: string; workerPubkey: string; createdAt: number }
+
+export async function fetchJobPaymentReceipts(event: NDKEvent): Promise<JobPaymentReceipt[]> {
+  const dTag = event.tags.find((t) => t[0] === 'd')?.[1]
+  const announcement = await fetchNewestDvmAnnouncement().catch(() => null)
+  if (!announcement) return []
+  const dvmPubkey = announcement.pubkey
+  const filters = [
+    { kinds: [1985 as NDKKind], authors: [dvmPubkey], '#l': ['job-paid'], '#e': [event.id] },
+    ...(dTag
+      ? [{ kinds: [1985 as NDKKind], authors: [dvmPubkey], '#l': ['job-paid'], '#a': [`${KIND_JOB_OFFER}:${event.pubkey}:${dTag}`] }]
+      : []),
+  ]
+  const found = await withTimeout(
+    ndk.fetchEvents(filters, undefined, localRelaySet),
+    FETCH_TIMEOUT_MS,
+    'Timed out fetching payment receipts',
+  ).catch(() => new Set<NDKEvent>())
+  return Array.from(found)
+    .filter((e) => e.pubkey === dvmPubkey)
+    .map((e) => ({
+      id: e.id,
+      workerPubkey: e.tags.find((t) => t[0] === 'p')?.[1] ?? '',
+      createdAt: e.created_at ?? 0,
+    }))
 }

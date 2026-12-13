@@ -30,7 +30,7 @@ export function JobOfferCard({ event }: { event: NDKEvent }) {
           <h3 className="listing-card-title">{meta.title}</h3>
           <div className="listing-card-meta-row">
             {rewardLabel && <span className="listing-card-price">{rewardLabel}</span>}
-            <span className={`listing-status-badge listing-status-${meta.status === 'paid' ? 'sold' : 'active'}`}>
+            <span className={`listing-status-badge listing-status-${meta.status === 'open' ? 'active' : 'sold'}`}>
               {meta.status}
             </span>
           </div>

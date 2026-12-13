@@ -1,8 +1,15 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { NDKEvent } from '@nostr-dev-kit/ndk'
 import { useProfile } from '../hooks/useProfile'
 import { useActiveUser } from '../hooks/useActiveUser'
-import { parseJobMeta, publishJobStatusUpdate, requestJobCompletionPayment } from '../lib/job'
+import {
+  fetchJobPaymentReceipts,
+  parseJobMeta,
+  publishJobStatusUpdate,
+  requestJobCompletionPayment,
+  type JobPaymentReceipt,
+  type JobStatus,
+} from '../lib/job'
 import type { DvmJobUpdate } from '../lib/dvm'
 import { formatRelativeTime } from '../lib/time'
 import { setActiveView, viewProfile } from '../lib/navigation'
@@ -167,33 +174,87 @@ function JobPaymentPanel({
   )
 }
 
-function OwnerControls({ event, status, onPaid }: { event: NDKEvent; status: 'open' | 'paid'; onPaid: () => void }) {
-  const [saving, setSaving] = useState(false)
+function OwnerControls({
+  event,
+  status,
+  onStatus,
+}: {
+  event: NDKEvent
+  status: JobStatus
+  onStatus: (status: JobStatus) => void
+}) {
+  const [saving, setSaving] = useState<JobStatus | null>(null)
+  const [confirmClose, setConfirmClose] = useState(false)
   const [error, setError] = useState('')
 
-  async function handleMarkPaid() {
-    setSaving(true)
+  async function update(next: JobStatus) {
+    setSaving(next)
     setError('')
-    const result = await publishJobStatusUpdate(event, 'paid')
+    const result = await publishJobStatusUpdate(event, next)
     if (result.ok) {
-      onPaid()
+      setConfirmClose(false)
+      onStatus(next)
     } else {
       setError(result.error)
     }
-    setSaving(false)
+    setSaving(null)
   }
 
-  if (status === 'paid') {
-    return <p className="field-hint">Marked paid.</p>
-  }
+  if (status !== 'open') return null
 
   return (
     <div className="stack">
-      <button type="button" className="btn btn-secondary btn-sm" onClick={handleMarkPaid} disabled={saving}>
-        {saving ? 'Saving…' : 'Mark as paid'}
-      </button>
+      {confirmClose ? (
+        <>
+          <p className="field-hint">
+            Close this job without paying anyone through it? It moves to Past jobs, where everyone can still see it,
+            its applications, and that it was closed without payment. It can no longer be paid.
+          </p>
+          <div className="field-row">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => update('closed')} disabled={saving !== null}>
+              {saving === 'closed' ? 'Closing…' : 'Yes, close it'}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmClose(false)} disabled={saving !== null}>
+              Cancel
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="field-row">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => update('paid')} disabled={saving !== null}>
+            {saving === 'paid' ? 'Saving…' : 'Mark as paid'}
+          </button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirmClose(true)} disabled={saving !== null}>
+            Close this job
+          </button>
+        </div>
+      )}
       {error && <p className="alert-error">{error}</p>}
     </div>
+  )
+}
+
+// What happened to the job, stated from public evidence: DVM payment
+// receipts are proof; the poster's own "paid"/"closed" status is a claim
+// and is labelled as one.
+function JobOutcome({ status, receipts }: { status: JobStatus; receipts: JobPaymentReceipt[] | null }) {
+  if (receipts === null) return null
+  const n = receipts.length
+  const paidLine =
+    n > 0 ? `Paid through NOSTRAS: ${n} payment${n === 1 ? '' : 's'}, each with a public receipt.` : null
+  if (status === 'open') return paidLine ? <p className="field-hint">{paidLine}</p> : null
+  if (status === 'paid') {
+    return (
+      <p className="field-hint">
+        {paidLine ?? 'Marked paid by the poster. No NOSTRAS payment receipt found, so the payment may have happened outside NOSTRAS.'}
+      </p>
+    )
+  }
+  return (
+    <p className="field-hint">
+      Closed by the poster{n > 0 ? ` after ${n} payment${n === 1 ? '' : 's'} through NOSTRAS` : ' without payment through NOSTRAS'}. The
+      applications below stay public.
+    </p>
   )
 }
 
@@ -207,8 +268,18 @@ export function JobOfferView({ event }: { event: NDKEvent }) {
   // Same reasoning as ListingView's own soldOverride: meta is derived
   // from the `event` prop, which never changes after a status update
   // republishes a *new* event under the same address.
-  const [paidOverride, setPaidOverride] = useState(false)
-  const status = paidOverride ? 'paid' : meta.status
+  const [statusOverride, setStatusOverride] = useState<JobStatus | null>(null)
+  const status = statusOverride ?? meta.status
+  const [receipts, setReceipts] = useState<JobPaymentReceipt[] | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    fetchJobPaymentReceipts(event).then((r) => {
+      if (!cancelled) setReceipts(r)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [event, statusOverride])
   const rewardLabel = meta.rewardAmount ? `${meta.rewardAmount} ${meta.rewardCurrency}` : null
 
   return (
@@ -221,7 +292,7 @@ export function JobOfferView({ event }: { event: NDKEvent }) {
 
       <div className="listing-view-meta-row">
         {rewardLabel && <span className="listing-view-price">{rewardLabel}</span>}
-        <span className={`listing-status-badge listing-status-${status === 'paid' ? 'sold' : 'active'}`}>
+        <span className={`listing-status-badge listing-status-${status === 'open' ? 'active' : 'sold'}`}>
           {status}
         </span>
       </div>
@@ -253,7 +324,8 @@ export function JobOfferView({ event }: { event: NDKEvent }) {
         <p style={{ whiteSpace: 'pre-wrap' }}>{meta.description}</p>
       </div>
 
-      {isOwner && <OwnerControls event={event} status={status} onPaid={() => setPaidOverride(true)} />}
+      <JobOutcome status={status} receipts={receipts} />
+      {isOwner && <OwnerControls event={event} status={status} onStatus={setStatusOverride} />}
 
       <CommentSection
         rootEvent={event}
@@ -263,7 +335,7 @@ export function JobOfferView({ event }: { event: NDKEvent }) {
           isOwner && status === 'open'
             ? (comment) =>
                 comment.pubkey === activeUser?.pubkey ? null : (
-                  <JobPaymentPanel event={event} workerPubkey={comment.pubkey} onMarkedPaid={() => setPaidOverride(true)} />
+                  <JobPaymentPanel event={event} workerPubkey={comment.pubkey} onMarkedPaid={() => setStatusOverride('paid')} />
                 )
             : undefined
         }
