@@ -55,8 +55,27 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
+// When a lookup found nothing (null), the time it failed. A null used to
+// stay for the whole session unless a relay reconnected, so a person
+// looked up while a phone's relays were still connecting showed as a raw
+// npub everywhere afterwards (seen 2026-12-13 in a DM header: "N" and
+// npub1jxl2… for a user whose profile is on every relay we read). Now a
+// failed lookup is retried when a view next asks: after 30 s, 2 min and
+// 8 min, then not again (someone with no profile at all shouldn't be
+// re-queried forever while a feed keeps re-rendering).
+const failures = new Map<string, { at: number; count: number }>()
+const NULL_RETRY_MS = 30000
+const MAX_NULL_RETRIES = 3
+
+function retryDue(pubkey: string): boolean {
+  const f = failures.get(pubkey)
+  if (!f || f.count > MAX_NULL_RETRIES) return false
+  return Date.now() - f.at >= NULL_RETRY_MS * 4 ** (f.count - 1)
+}
+
 function ensureFetched(pubkey: string) {
-  if (cache.has(pubkey) || inFlight.has(pubkey)) return
+  if (inFlight.has(pubkey)) return
+  if (cache.has(pubkey) && (cache.get(pubkey) !== null || !retryDue(pubkey))) return
   inFlight.add(pubkey)
   // NDKUser.fetchProfile() internally does an authors-filtered
   // ndk.fetchEvent({kinds:[0], authors:[pubkey]}, opts) — its own `opts`
@@ -83,7 +102,10 @@ function ensureFetched(pubkey: string) {
   fetchLatestReplaceableEvent({ kinds: [0], authors: [pubkey] }, profileQueryRelaySet)
     .then((event) => {
       const profile = event ? profileFromEvent(event) : null
-      cache.set(pubkey, profile)
+      // Never replace a profile we already have with a failed lookup.
+      if (profile || !cache.get(pubkey)) cache.set(pubkey, profile)
+      if (profile) failures.delete(pubkey)
+      else failures.set(pubkey, { at: Date.now(), count: (failures.get(pubkey)?.count ?? 0) + 1 })
       inFlight.delete(pubkey)
       notify()
     })
@@ -101,6 +123,7 @@ function ensureFetched(pubkey: string) {
 
 export function setCachedProfile(pubkey: string, profile: NDKUserProfile) {
   cache.set(pubkey, profile)
+  failures.delete(pubkey)
   notify()
 }
 
