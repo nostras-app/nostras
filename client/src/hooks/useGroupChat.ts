@@ -17,6 +17,7 @@ export type GroupMessage = {
   id: string
   pubkey: string
   content: string
+  tags: string[][]
   createdAt: number
 }
 
@@ -86,6 +87,7 @@ export function useGroupChat(groupId: string | null) {
           id: evt.id,
           pubkey: evt.pubkey,
           content: evt.content,
+          tags: evt.tags,
           createdAt: evt.created_at ?? 0,
         }
         return [...prev, next].sort((a, b) => a.createdAt - b.createdAt)

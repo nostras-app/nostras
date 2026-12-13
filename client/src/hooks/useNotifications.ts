@@ -4,7 +4,8 @@ import { ndk } from '../lib/ndk'
 import { useActiveUser } from './useActiveUser'
 import { useRelayStatus } from './useRelayStatus'
 
-const NOTIFICATION_KINDS = [1, 6, 7, 9735]
+// 9 = NIP-29 group chat message that p-tags you (an @mention, 2026-12-13).
+const NOTIFICATION_KINDS = [1, 6, 7, 9, 9735]
 
 // See useNoteFeed.ts's comment — same missing-EOSE-fallback bug found
 // across every long-lived subscription hook in this codebase.

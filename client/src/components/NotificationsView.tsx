@@ -2,7 +2,7 @@ import { zapInvoiceFromEvent, type NDKEvent } from '@nostr-dev-kit/ndk'
 import { useProfile } from '../hooks/useProfile'
 import { useReferencedNote } from '../hooks/useReferencedNote'
 import { formatRelativeTime } from '../lib/time'
-import { viewProfile } from '../lib/navigation'
+import { viewProfile, viewGroup } from '../lib/navigation'
 import { isSecureImageUrl } from '../lib/parseContent'
 import { getContentWarningReason } from '../lib/contentWarning'
 import { getSubject } from '../lib/subject'
@@ -28,6 +28,13 @@ function describeNotification(event: NDKEvent) {
         icon: <HeartIcon filled />,
         action: 'liked your note',
         colorClass: 'notification-icon-like',
+      }
+    case 9:
+      return {
+        actor: event.pubkey,
+        icon: <ReplyIcon />,
+        action: 'mentioned you in a group',
+        colorClass: '',
       }
     case 9735: {
       const invoice = zapInvoiceFromEvent(event)
@@ -63,7 +70,11 @@ function NotificationItem({ event }: { event: NDKEvent }) {
   // references (its own single, unmarked "e" tag — see getReactedEventId's
   // own comment for why this needs different tag logic than a NIP-10
   // reply's marked "e" tags) and act on that instead.
-  const reactedEventId = event.kind !== 1 ? getReactedEventId(event.tags) : undefined
+  // A group mention (kind 9) is its own content, like a kind:1 mention,
+  // but lives in a NIP-29 group: no likes/reposts, just "open the group".
+  const isGroupMention = event.kind === 9
+  const groupId = isGroupMention ? event.tags.find((t) => t[0] === 'h')?.[1] : undefined
+  const reactedEventId = event.kind !== 1 && !isGroupMention ? getReactedEventId(event.tags) : undefined
   const reactedNote = useReferencedNote(reactedEventId)
   const targetNote = event.kind === 1 ? event : reactedNote
 
@@ -92,7 +103,7 @@ function NotificationItem({ event }: { event: NDKEvent }) {
             <span className="feed-item-time">{formatRelativeTime(event.created_at)}</span>
           )}
         </div>
-        {event.kind === 1 && (
+        {(event.kind === 1 || isGroupMention) && (
           <NoteContent
             content={event.content}
             contentWarning={getContentWarningReason(event.tags)}
@@ -120,7 +131,17 @@ function NotificationItem({ event }: { event: NDKEvent }) {
             notification event itself only while that's still resolving
             (or genuinely unfindable) — never a dead end either way. */}
         <div className="feed-item-footer notification-item-footer">
-          {targetNote ? <EngagementBar event={targetNote} /> : <NoteMenu event={event} />}
+          {isGroupMention ? (
+            groupId && (
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => viewGroup(groupId)}>
+                Open the group
+              </button>
+            )
+          ) : targetNote ? (
+            <EngagementBar event={targetNote} />
+          ) : (
+            <NoteMenu event={event} />
+          )}
         </div>
       </div>
     </li>

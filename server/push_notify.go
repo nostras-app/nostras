@@ -16,9 +16,11 @@ import (
 // point of a gift wrap), and keeping public-note payloads generic too is a
 // reasonable default for what travels through a third-party push service.
 var pushNotificationMeta = map[int]struct{ title, body string }{
-	1:    {"New mention", "Someone mentioned or replied to your note"},
-	6:    {"New repost", "Someone reposted your note"},
-	7:    {"New like", "Someone liked your note"},
+	1: {"New mention", "Someone mentioned or replied to your note"},
+	6: {"New repost", "Someone reposted your note"},
+	7: {"New like", "Someone liked your note"},
+	// NIP-29 group chat message that p-tags you: an @mention (2026-12-13).
+	9:    {"New mention", "Someone mentioned you in a group"},
 	9735: {"You got zapped!", "Someone sent you a zap"},
 	1059: {"New message", "You received a new encrypted direct message"},
 }

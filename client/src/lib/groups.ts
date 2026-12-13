@@ -1,5 +1,6 @@
 import { NDKEvent } from '@nostr-dev-kit/ndk'
 import { ndk, localRelaySet } from './ndk'
+import { mentionPTags } from './mentions'
 
 // NIP-29 relay-based groups (v1: public + open only — see server/nip29.go
 // for the full scope writeup). All group reads/writes go through
@@ -54,6 +55,8 @@ export async function publishCreateGroup(
 }
 
 export async function sendGroupMessage(groupId: string, content: string): Promise<void> {
-  const event = new NDKEvent(ndk, { kind: 9, tags: [['h', groupId]], content })
+  // NIP-27 p tags for mentioned people, so they're notified (in-app
+  // Alerts and Web Push both key on the p tag).
+  const event = new NDKEvent(ndk, { kind: 9, tags: [['h', groupId], ...mentionPTags(content)], content })
   await event.publish(localRelaySet, GROUP_PUBLISH_TIMEOUT_MS)
 }

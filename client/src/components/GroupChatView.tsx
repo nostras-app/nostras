@@ -3,9 +3,11 @@ import { nip19 } from '@nostr-dev-kit/ndk'
 import type { Group } from '../hooks/useGroupList'
 import { useGroupChat } from '../hooks/useGroupChat'
 import { useGroupMembership } from '../hooks/useGroupMembership'
-import { useProfile } from '../hooks/useProfile'
+import { useProfile, getCachedProfile, useProfileCacheVersion } from '../hooks/useProfile'
 import { useActiveUser } from '../hooks/useActiveUser'
 import { sendGroupMessage } from '../lib/groups'
+import { expandMentions, mentionQueryAt } from '../lib/mentions'
+import { NoteContent } from './NoteContent'
 import { requestGroupJoin, fetchDvmCommunityAdminPubkey } from '../lib/communities'
 import { getSavedNwcUri, payInvoiceWithNwc } from '../lib/nwc'
 import { formatRelativeTime } from '../lib/time'
@@ -161,6 +163,7 @@ function authorLabel(pubkey: string, name: string | null | undefined) {
 function MessageRow({
   pubkey,
   content,
+  tags,
   createdAt,
   isOwn,
   canDelete,
@@ -169,6 +172,7 @@ function MessageRow({
 }: {
   pubkey: string
   content: string
+  tags: string[][]
   createdAt: number
   isOwn: boolean
   canDelete: boolean
@@ -181,7 +185,11 @@ function MessageRow({
   return (
     <div className={`dm-bubble group-message-bubble${isOwn ? ' dm-bubble-own' : ' dm-bubble-peer'}`}>
       {!isOwn && <span className="feed-item-name group-message-author">{label}</span>}
-      <p>{content}</p>
+      {/* NoteContent (2026-12-13): renders NIP-27 mentions as tappable
+          @names, plus links, like a note. */}
+      <div className="group-message-content">
+        <NoteContent content={content} tags={tags} />
+      </div>
       <span className="dm-bubble-time">{formatRelativeTime(createdAt)}</span>
       {canDelete && (
         <button
@@ -209,6 +217,12 @@ export function GroupChatView({ group, onBack }: { group: Group; onBack: () => v
   const { messages, loading, deleteMessage, deletingMessageId, deleteError } = useGroupChat(group.id)
   const membership = useGroupMembership(group.id)
   const [draft, setDraft] = useState('')
+  // "@Name" → pubkey for people picked from the mention suggestions;
+  // expanded to nostr:npub1… (NIP-27) on send.
+  const [picked, setPicked] = useState<Map<string, string>>(new Map())
+  const [mention, setMention] = useState<{ start: number; query: string } | null>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const profileVersion = useProfileCacheVersion()
   const [sending, setSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [adminPanelOpen, setAdminPanelOpen] = useState(false)
@@ -271,14 +285,54 @@ export function GroupChatView({ group, onBack }: { group: Group; onBack: () => v
     return Array.from(seen.entries()).map(([pubkey, isAdmin]) => ({ pubkey, isAdmin }))
   }, [membership.admins, membership.members, messages])
 
+  // Mention suggestions: the group's participants (admins, members,
+  // everyone who has posted) whose name contains what's typed after "@".
+  const mentionLabel = (pubkey: string) => {
+    const p = getCachedProfile(pubkey)
+    return (p?.name || p?.displayName || `${nip19.npubEncode(pubkey).slice(0, 12)}…`).trim()
+  }
+  const suggestions = useMemo(() => {
+    if (!mention) return []
+    const q = mention.query.toLowerCase()
+    return participants
+      .filter((p) => p.pubkey !== activeUser?.pubkey)
+      .map((p) => ({ pubkey: p.pubkey, label: mentionLabel(p.pubkey) }))
+      .filter((p) => p.label.toLowerCase().includes(q))
+      .slice(0, 6)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mention, participants, activeUser?.pubkey, profileVersion])
+
+  function updateDraft(value: string, caret: number) {
+    setDraft(value)
+    setMention(mentionQueryAt(value, caret))
+  }
+
+  function pickMention(pubkey: string, label: string) {
+    if (!mention) return
+    const before = draft.slice(0, mention.start)
+    const after = draft.slice(mention.start + 1 + mention.query.length)
+    const insert = `@${label} `
+    const next = before + insert + after
+    setDraft(next)
+    setPicked((prev) => new Map(prev).set(label, pubkey))
+    setMention(null)
+    const caret = before.length + insert.length
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus()
+      textareaRef.current?.setSelectionRange(caret, caret)
+    })
+  }
+
   async function handleSend() {
     const trimmed = draft.trim()
     if (!trimmed || sending || membership.isDeleted) return
     setSending(true)
     setError(null)
     try {
-      await sendGroupMessage(group.id, trimmed)
+      await sendGroupMessage(group.id, expandMentions(trimmed, picked))
       setDraft('')
+      setPicked(new Map())
+      setMention(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to send')
     } finally {
@@ -416,6 +470,7 @@ export function GroupChatView({ group, onBack }: { group: Group; onBack: () => v
             key={msg.id}
             pubkey={msg.pubkey}
             content={msg.content}
+            tags={msg.tags}
             createdAt={msg.createdAt}
             isOwn={msg.pubkey === activeUser?.pubkey}
             canDelete={viewerIsAdmin}
@@ -430,13 +485,38 @@ export function GroupChatView({ group, onBack }: { group: Group; onBack: () => v
       ) : (
       <div className="dm-compose">
         <textarea
+          ref={textareaRef}
           className="textarea"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={membership.isDeleted ? 'This group has been deleted' : 'Write a message…'}
+          onChange={(e) => updateDraft(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+          onKeyDown={(e) => {
+            if (suggestions.length > 0 && (e.key === 'Enter' || e.key === 'Tab')) {
+              e.preventDefault()
+              pickMention(suggestions[0].pubkey, suggestions[0].label)
+            } else if (e.key === 'Escape') {
+              setMention(null)
+            }
+          }}
+          placeholder={membership.isDeleted ? 'This group has been deleted' : 'Write a message… (type @ to mention someone)'}
           rows={2}
           disabled={membership.isDeleted}
         />
+        {suggestions.length > 0 && (
+          <ul className="mention-suggestions" role="listbox" aria-label="Mention someone">
+            {suggestions.map((sug) => (
+              <li key={sug.pubkey}>
+                <button
+                  type="button"
+                  className="mention-suggestion"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => pickMention(sug.pubkey, sug.label)}
+                >
+                  @{sug.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="btn-row">
           <button
             type="button"
