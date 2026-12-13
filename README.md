@@ -25,9 +25,11 @@ models (Ollama or any OpenAI-compatible server) instead of a hosted API.
 
 ## Support
 
-Questions, bugs and feature requests: please
-[open an issue](https://github.com/nostras-app/nostras/issues). For code
-contributions, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Questions, bugs and ideas: ask in the
+[Nostras Users community](https://app.nostras.app/?group=f2f30fc6-e07b-4912-9fdb-030bb933deee)
+(an open NIP-29 group on wss://nostras.app; the developer reads every
+post), or [open an issue](https://github.com/nostras-app/nostras/issues).
+For code contributions, see [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
 ## License
 

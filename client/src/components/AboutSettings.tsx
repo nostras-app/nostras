@@ -1,6 +1,8 @@
 import { CLIENT_VERSION } from '../lib/version'
 import { useRelayVersion } from '../hooks/useRelayVersion'
 import { useServiceWorkerUpdate } from '../hooks/useServiceWorkerUpdate'
+import { viewGroup } from '../lib/navigation'
+import { SUPPORT_GROUP_ID } from '../lib/supportGroup'
 
 // Answers "which version am I running" for both sides at once — the
 // client build's own git SHA (baked in at build time) and the connected
@@ -15,6 +17,15 @@ export function AboutSettings() {
 
   return (
     <div className="stack">
+      <div className="field-row" style={{ alignItems: 'center' }}>
+        <p className="field-hint" style={{ flex: 1 }}>
+          Questions, bugs or ideas? Ask in the Nostras Users community. The
+          developer reads every post.
+        </p>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => viewGroup(SUPPORT_GROUP_ID)}>
+          Open the community
+        </button>
+      </div>
       <p className="field-hint">
         Client build: <code>{CLIENT_VERSION}</code>
         <br />
