@@ -30,7 +30,9 @@ const BASE_CAPS = {
   repliesPerDay: 10,
   reactionsPerDay: 20,
   zapMaxSats: 21,
-  zapSatsPerDay: 100,
+  // 0 = zapping off (2026-12-13 trial review: 626 sats sent to 25 people
+  // in two weeks, nothing came back). tool.js refuses every zap.
+  zapSatsPerDay: 0,
   zapSatsLifetime: 1000,
   checkupsPerDay: 10,
   articleMinGapSec: 7 * 24 * 60 * 60,
