@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react'
-import { NDKRelaySet, NDKSubscriptionCacheUsage, type NDKEvent } from '@nostr-dev-kit/ndk'
+import { NDKRelaySet, NDKSubscriptionCacheUsage, profileFromEvent, type NDKEvent } from '@nostr-dev-kit/ndk'
+import { getCachedProfile, setCachedProfile } from '../hooks/useProfile'
 import { ndk, localRelaySet, localRelayUrl, publicRelayUrls } from '../lib/ndk'
 import { resolvePubkeyInput, resolveNoteReference } from '../lib/resolvePubkey'
 import { makeRelayConnectionFilter } from '../lib/relayFilter'
@@ -12,6 +13,8 @@ import { KIND_FORUM_THREAD } from '../lib/forum'
 import { KIND_PODCAST_EPISODE } from '../lib/podcast'
 import { KIND_LISTING } from '../lib/listing'
 import { KIND_JOB_OFFER } from '../lib/job'
+import { isSecureImageUrl } from '../lib/parseContent'
+import { searchPeople, containsSearchWords, type PersonResult } from '../lib/peopleSearch'
 
 // Same kind list useNoteFeed.ts subscribes the main feed to — search had
 // been kind:1-only since it was first built, so every other content type
@@ -68,9 +71,35 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
+function PersonRow({ person }: { person: PersonResult }) {
+  const open = () => {
+    // A person found only on a search relay may have no profile on the
+    // relays the profile page reads (seen 2026-12-13: "Anonymous"). Hand
+    // it the profile we already have, unless one is already loaded.
+    if (!getCachedProfile(person.pubkey)) setCachedProfile(person.pubkey, profileFromEvent(person.event))
+    viewProfile(person.pubkey)
+  }
+  return (
+    <li className="follow-list-row search-person-row">
+      <button type="button" className="feed-item-avatar-btn" onClick={open} title={`View ${person.name}'s profile`}>
+        {isSecureImageUrl(person.picture) ? (
+          <img className="avatar" src={person.picture} alt="" />
+        ) : (
+          <span className="avatar-fallback">{person.name.charAt(0)}</span>
+        )}
+      </button>
+      <button type="button" className="feed-item-name-btn follow-list-name-btn search-person-name" onClick={open}>
+        <span className="feed-item-name">{person.name}</span>
+        {person.nip05 && <span className="search-person-nip05">{person.nip05}</span>}
+      </button>
+    </li>
+  )
+}
+
 export function SearchView() {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<NDKEvent[]>([])
+  const [people, setPeople] = useState<PersonResult[]>([])
   const [state, setState] = useState<State>('idle')
   const [errorMessage, setErrorMessage] = useState('Search failed — is the local relay running?')
 
@@ -127,28 +156,33 @@ export function SearchView() {
 
     setState('loading')
     setErrorMessage('Search failed — is the local relay running?')
-    try {
-      // ONLY_RELAY: NDK's cache doesn't implement full-text search, so a
-      // default/cache-aware fetch would silently blend in cached kind:1
-      // events that match on structural fields (kind) but not the actual
-      // search term — bypass it entirely so results only reflect the
-      // relay's real NIP-50 match.
-      const found = await withTimeout(
-        ndk.fetchEvents(
-          { kinds: SEARCH_KINDS, search: trimmed, limit: 50 },
-          { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, closeOnEose: true },
-          localRelaySet,
-        ),
-        SEARCH_TIMEOUT_MS,
-      )
-      const sorted = Array.from(found).sort(
-        (a, b) => (b.created_at ?? 0) - (a.created_at ?? 0),
-      )
-      setResults(sorted)
-      setState(sorted.length > 0 ? 'results' : 'empty')
-    } catch {
-      setState('error')
-    }
+    // People and notes run in parallel; either one finding something is a
+    // result. A failed note search with people found still shows them.
+    const peopleSearch = searchPeople(trimmed).catch(() => [] as PersonResult[])
+    // ONLY_RELAY: NDK's cache doesn't implement full-text search, so a
+    // default/cache-aware fetch would silently blend in cached kind:1
+    // events that match on structural fields (kind) but not the actual
+    // search term — bypass it entirely so results only reflect the
+    // relay's real NIP-50 match.
+    const noteSearch = withTimeout(
+      ndk.fetchEvents(
+        { kinds: SEARCH_KINDS, search: trimmed, limit: 50 },
+        { cacheUsage: NDKSubscriptionCacheUsage.ONLY_RELAY, closeOnEose: true },
+        localRelaySet,
+      ),
+      SEARCH_TIMEOUT_MS,
+    ).then(
+      (found) =>
+        Array.from(found)
+          .filter((e) => containsSearchWords(`${e.content} ${e.tags.map((t) => t[1] ?? '').join(' ')}`, trimmed))
+          .sort((a, b) => (b.created_at ?? 0) - (a.created_at ?? 0)),
+      () => null,
+    )
+    const [foundPeople, sorted] = await Promise.all([peopleSearch, noteSearch])
+    setPeople(foundPeople)
+    setResults(sorted ?? [])
+    if (sorted === null && foundPeople.length === 0) setState('error')
+    else setState(foundPeople.length > 0 || (sorted?.length ?? 0) > 0 ? 'results' : 'empty')
   }
 
   function handleKeyDown(e: KeyboardEvent) {
@@ -163,7 +197,7 @@ export function SearchView() {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={handleKeyDown}
-          placeholder="Search notes, paste a pubkey/npub for a profile, or a note1/nevent1 link…"
+          placeholder="Search people and notes, or paste an npub or note link…"
         />
         <button
           type="button"
@@ -175,21 +209,19 @@ export function SearchView() {
         </button>
       </div>
       <p className="field-hint">
-        Nostr has no central search index — every relay only knows what's
-        been published to it, so this searches notes that reached
-        NOSTRAS's own relay (via NIP-50, the protocol's search extension),
-        not the whole network. Your Nostr identity is a single key, just
-        shown in different reversible formats — hex (raw), npub (the
-        shareable form you'll usually see), nprofile (npub plus relay
-        hints). Paste any of the three here to jump straight to that
-        profile — or paste a note1/nevent1 link (from another client's
-        "copy note link") to open that specific note directly.
+        Nostr has no central search index. Notes are searched on NOSTRAS's
+        own relay (NIP-50, the protocol's search extension), so you'll find
+        what reached it, not the whole network. People are searched by name
+        on our relay and on two public search relays (relay.ditto.pub and
+        search.nos.today), which see the words you search for but not who
+        you are. To open a profile or note directly, paste its npub,
+        nprofile, hex key, note1 or nevent1 link.
       </p>
 
       {state === 'idle' && (
         <div className="feed-empty">
           <SearchIcon className="feed-empty-icon" />
-          <p>Search notes</p>
+          <p>Search people and notes</p>
           <p className="feed-empty-hint">Type something and hit Enter.</p>
         </div>
       )}
@@ -205,11 +237,28 @@ export function SearchView() {
       )}
 
       {state === 'results' && (
-        <ul className="feed">
-          {results.map((event) => (
-            <FeedItem key={event.id} event={event} />
-          ))}
-        </ul>
+        <>
+          {people.length > 0 && (
+            <section className="search-section">
+              <h3 className="search-section-title">People</h3>
+              <ul className="follow-list search-people">
+                {people.map((person) => (
+                  <PersonRow key={person.pubkey} person={person} />
+                ))}
+              </ul>
+            </section>
+          )}
+          {results.length > 0 && (
+            <section className="search-section">
+              {people.length > 0 && <h3 className="search-section-title">Notes</h3>}
+              <ul className="feed">
+                {results.map((event) => (
+                  <FeedItem key={event.id} event={event} />
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
       )}
     </div>
   )

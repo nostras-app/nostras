@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -35,9 +36,11 @@ func newSearchAwareQuery(
 	}
 }
 
-// searchableKinds is the only set of kinds the search index stores. It
-// mirrors SEARCH_KINDS in client/src/components/SearchView.tsx: notes,
-// articles, zap goals, polls, forum threads, podcast episodes.
+// searchableKinds is the only set of kinds the search index stores: the
+// content kinds SearchView.tsx searches (notes, articles, zap goals,
+// polls, forum threads, podcast episodes) plus kind:0 profiles for its
+// People results (2026-12-13; profiles are indexed by name only, see
+// profileSearchDoc).
 //
 // Before 2026-10-03 every event stored directly on this relay was
 // full-text indexed regardless of kind, including NIP-17 gift wraps,
@@ -53,6 +56,7 @@ var searchableKinds = map[int]bool{
 	1068:  true, // NIP-88 poll
 	11:    true, // NIP-7D forum thread
 	54:    true, // NIP-F4 podcast episode
+	0:     true, // NIP-01 profile (indexed as its names only)
 }
 
 // isSearchable reports whether an event belongs in the search index. A
@@ -64,8 +68,50 @@ func isSearchable(evt *nostr.Event) bool {
 
 // searchIndexVersion is bumped whenever what goes into the index changes
 // in a way that needs existing segments thrown away. Version 2 = the
-// searchableKinds allowlist above.
-const searchIndexVersion = "2"
+// searchableKinds allowlist above. Version 3 = kind:0 profiles added.
+const searchIndexVersion = "3"
+
+// profileSearchDoc returns the copy of a kind:0 event that goes into the
+// search index: same id, kind and pubkey, but content reduced to the
+// profile's names (name, display_name, nip05). The raw JSON would index
+// keys, picture URLs and long bios, mostly unique junk tokens across
+// ~67k profiles. Bluge stores only ids and fetches the real event from
+// badger for results, so clients still get the original profile.
+// Returns nil when the profile has no names to index.
+func profileSearchDoc(evt *nostr.Event) *nostr.Event {
+	var p struct {
+		Name         any `json:"name"`
+		DisplayName  any `json:"display_name"`
+		DisplayName2 any `json:"displayName"`
+		Nip05        any `json:"nip05"`
+	}
+	if err := json.Unmarshal([]byte(evt.Content), &p); err != nil {
+		return nil
+	}
+	var parts []string
+	for _, v := range []any{p.Name, p.DisplayName, p.DisplayName2, p.Nip05} {
+		s, ok := v.(string)
+		if !ok {
+			continue
+		}
+		s = strings.TrimSpace(s)
+		if s == "" || len(s) > 200 {
+			continue
+		}
+		parts = append(parts, s)
+		// nip05 "bob@example.com" also indexed as "bob example.com" so
+		// the local part matches on its own.
+		if i := strings.IndexByte(s, '@'); i > 0 {
+			parts = append(parts, s[:i], s[i+1:])
+		}
+	}
+	if len(parts) == 0 {
+		return nil
+	}
+	doc := *evt
+	doc.Content = strings.Join(parts, " ")
+	return &doc
+}
 
 func searchIndexMarkerPath(blugePath string) string {
 	return filepath.Clean(blugePath) + ".version"

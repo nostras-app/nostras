@@ -579,6 +579,12 @@ func newGroupChatSearchIndexHook(searchIndex *bluge.BlugeBackend) func(ctx conte
 		if !isSearchable(evt) {
 			return nil
 		}
+		if evt.Kind == 0 {
+			evt = profileSearchDoc(evt)
+			if evt == nil {
+				return nil
+			}
+		}
 		return searchIndex.SaveEvent(ctx, evt)
 	}
 }

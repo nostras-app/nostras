@@ -1050,6 +1050,48 @@
   flex: 1;
 }
 
+.search-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.search-section-title {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text);
+}
+
+.search-people .search-person-row {
+  padding: 4px 0;
+  min-width: 0;
+}
+
+.search-person-name {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.search-person-name .feed-item-name,
+.search-person-nip05 {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-person-nip05 {
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
 /* ---------- Profile ---------- */
 
 .profile-view {
