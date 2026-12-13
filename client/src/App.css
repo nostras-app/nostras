@@ -1599,6 +1599,7 @@ a.profile-external-identity:hover {
 
 .feed-item-reply-context-btn {
   cursor: pointer;
+  max-width: 100%;
 }
 
 .feed-item-reply-context-btn:hover {
@@ -1614,8 +1615,17 @@ a.profile-external-identity:hover {
   color: var(--accent);
 }
 
+.feed-item-reply-context > span {
+  min-width: 0;
+}
+
 .feed-item-reply-context-snippet {
   color: var(--text-muted);
+  /* overflow-wrap: anywhere (inherited from .feed-item-reply-context)
+     didn't stop a long unbroken string from widening the page in iOS
+     Safari (2026-12-13). break-all is honoured everywhere; fine for a
+     short muted snippet. */
+  word-break: break-all;
 }
 
 .notification-icon {

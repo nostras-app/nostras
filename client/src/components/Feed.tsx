@@ -41,6 +41,19 @@ import { ReplyIcon } from './icons'
 // <author>: <snippet>" line above the reply's own content, linking to the
 // parent author's profile — the smallest fix that actually answers "which
 // note was this a reply to."
+// NIP-27 references in a snippet are 60+ characters with no break point
+// (seen 2026-12-13 on an iPhone: a snippet starting with a raw
+// "nostr:npub1…" widened the card and the page in Safari despite
+// overflow-wrap). Shown short instead: "@npub1abcdef…" for people,
+// "[note]" / "[article]" for events.
+function shortenNostrRefs(text: string): string {
+  return text.replace(/(?:nostr:)?((?:npub|nprofile|note|nevent|naddr)1[02-9ac-hj-np-z]{20,})/g, (_m, ref: string) => {
+    if (ref.startsWith('npub') || ref.startsWith('nprofile')) return `@${ref.slice(0, 12)}…`
+    if (ref.startsWith('naddr')) return '[article]'
+    return '[note]'
+  })
+}
+
 function ReplyContext({ replyToId }: { replyToId: string }) {
   const parent = useReferencedNote(replyToId)
   const parentProfile = useProfile(parent?.pubkey)
@@ -59,8 +72,8 @@ function ReplyContext({ replyToId }: { replyToId: string }) {
 
   const parentLabel =
     parentProfile?.name || parentProfile?.displayName || `${parent.author.npub.slice(0, 12)}…`
-  const snippet =
-    parent.content.length > 80 ? `${parent.content.slice(0, 80).trim()}…` : parent.content
+  const shortened = shortenNostrRefs(parent.content)
+  const snippet = shortened.length > 80 ? `${shortened.slice(0, 80).trim()}…` : shortened
 
   return (
     <button
