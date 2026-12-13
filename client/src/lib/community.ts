@@ -61,9 +61,22 @@ export type CommunityMeta = {
   moderators: string[]
 }
 
+// NIP-72 boards often have no `name` tag: older clients (and Amethyst's
+// display) use the `d` tag as the name, e.g. "🇧🇷BRASIL". Fall back to
+// it, unless it's a generated id (a UUID, as NOSTRAS itself creates),
+// which would mean nothing to a reader (2026-12-13: most of the most
+// active boards showed as "Untitled board").
+function boardName(tags: string[][]): string {
+  const name = tags.find((t) => t[0] === 'name')?.[1]?.trim()
+  if (name) return name
+  const d = tags.find((t) => t[0] === 'd')?.[1]?.trim()
+  if (d && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d)) return d
+  return 'Untitled board'
+}
+
 export function parseCommunityMeta(tags: string[][]): CommunityMeta {
   return {
-    name: tags.find((t) => t[0] === 'name')?.[1] ?? 'Untitled board',
+    name: boardName(tags),
     description: tags.find((t) => t[0] === 'description')?.[1] ?? '',
     image: tags.find((t) => t[0] === 'image')?.[1] ?? '',
     // Real bug caught live during verification, not shipped: NIP-72's

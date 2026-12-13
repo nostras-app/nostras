@@ -3428,6 +3428,11 @@ a.profile-external-identity:hover {
   margin: 0 0 20px;
 }
 
+.communities-board-activity {
+  font-size: 12px;
+  color: var(--accent);
+}
+
 .communities-create-form {
   display: flex;
   flex-direction: column;

@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { NDKEvent } from '@nostr-dev-kit/ndk'
 import { useCommunityList } from '../hooks/useCommunityList'
+import { useBoardActivity } from '../hooks/useBoardActivity'
+import { HIDDEN_BOARD_ADDRESSES } from '../lib/hiddenBoards'
 import { publishCommunityDefinition, type CommunityMeta } from '../lib/community'
 import { BoardView } from './BoardView'
 import { viewBoard, setActiveView } from '../lib/navigation'
@@ -13,7 +15,7 @@ function hasDescriptionOrImage(meta: CommunityMeta): boolean {
   return Boolean(meta.description?.trim() || isSecureImageUrl(meta.image))
 }
 
-function BoardCard({ meta, onSelect }: { meta: CommunityMeta; onSelect: () => void }) {
+function BoardCard({ meta, posts, onSelect }: { meta: CommunityMeta; posts: number; onSelect: () => void }) {
   return (
     <button type="button" className="communities-group-card" onClick={onSelect}>
       {isSecureImageUrl(meta.image) ? (
@@ -26,6 +28,11 @@ function BoardCard({ meta, onSelect }: { meta: CommunityMeta; onSelect: () => vo
       <div className="communities-group-card-body">
         <span className="feed-item-name">{meta.name}</span>
         {meta.description && <p className="communities-group-card-about">{meta.description}</p>}
+        {posts > 0 && (
+          <span className="communities-board-activity">
+            {posts} post{posts === 1 ? '' : 's'} in the last 30 days
+          </span>
+        )}
       </div>
     </button>
   )
@@ -119,19 +126,23 @@ function CreateBoardForm({ onCreated }: { onCreated: (board: NDKEvent) => void }
 export function BoardsView({ boardTarget }: { boardTarget?: NDKEvent | null } = {}) {
   const { boards, loading } = useCommunityList()
   const search = useCommunitySearch()
+  const activity = useBoardActivity(loading ? [] : boards.map(({ event }) => event.tagAddress()))
 
   if (boardTarget) {
     return <BoardView board={boardTarget} onBack={() => setActiveView('boards')} />
   }
 
-  // Boards with a description or image first (2026-12-13): the list
-  // otherwise opened on empty test boards ("sharesies check f9d990").
-  // Stable sort, so each half keeps its original order.
+  // Most active boards first (posts in the last 30 days), then boards
+  // with a description or image, so empty test boards ("sharesies check
+  // f9d990") sink to the bottom (2026-12-13). Stable within ties.
+  // Operator-hidden boards stay out of the browsing list but still show
+  // when searched for (lib/hiddenBoards.ts).
+  const searching = search.trim() !== ''
   const shown = boards
+    .filter(({ event }) => searching || !HIDDEN_BOARD_ADDRESSES.has(event.tagAddress()))
     .filter(({ meta }) => matchesCommunitySearch(search, meta.name, meta.description))
-    .map((b, i) => ({ b, i, filled: Boolean(hasDescriptionOrImage(b.meta)) }))
-    .sort((x, y) => Number(y.filled) - Number(x.filled) || x.i - y.i)
-    .map(({ b }) => b)
+    .map((b, i) => ({ b, i, posts: activity.get(b.event.tagAddress()) ?? 0, filled: hasDescriptionOrImage(b.meta) }))
+    .sort((x, y) => y.posts - x.posts || Number(y.filled) - Number(x.filled) || x.i - y.i)
 
   return (
     <div className="communities-view communities-list-view">
@@ -152,8 +163,8 @@ export function BoardsView({ boardTarget }: { boardTarget?: NDKEvent | null } = 
         <OtherTabHint other="communities" search={search} />
       ) : (
         <div className="communities-group-list">
-          {shown.map(({ event, meta }) => (
-            <BoardCard key={event.id} meta={meta} onSelect={() => viewBoard(event)} />
+          {shown.map(({ b: { event, meta }, posts }) => (
+            <BoardCard key={event.id} meta={meta} posts={posts} onSelect={() => viewBoard(event)} />
           ))}
         </div>
       )}
