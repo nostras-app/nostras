@@ -368,6 +368,92 @@ switch (command) {
     break
   }
 
+  case 'marketplace': {
+    // Read-only numbers about the NOSTRAS Marketplace (NIP-99 kind:30402),
+    // read from the same relays the app's Market tab uses, so posts about
+    // it rest on real data. Aggregates only: no titles, sellers or links to
+    // single listings, since any listing could be a scam. The big relays
+    // return at most 500 events per query, so only the last-24-hours count
+    // is complete; the rest describes the newest listings they returned.
+    const MARKET_RELAYS = ['wss://nostras.app', 'wss://nos.lol', 'wss://relay.primal.net']
+    const RELAY_CAP = 500
+    const dayAgo = now - 24 * 60 * 60
+    const [sample, lastDay] = await Promise.all([
+      fetchEvents({ kinds: [30402], limit: RELAY_CAP }, MARKET_RELAYS, 10000),
+      fetchEvents({ kinds: [30402], since: dayAgo, limit: RELAY_CAP }, MARKET_RELAYS, 10000),
+    ])
+    const tagOf = (e, name) => e.tags.find((t) => t[0] === name)?.[1]
+    const SCAMMY = /\b(giveaway|free (eth|sol|btc|bitcoin)|claim your|eligib|wallet connect|seed phrase recovery)\b|evmnest|solhub/i
+    const looksBad = (e) => {
+      const text = `${tagOf(e, 'title') ?? ''} ${e.content ?? ''}`
+      return e.tags.some((t) => t[0] === 'content-warning') || FORBIDDEN.some((re) => re.test(text)) || SCAMMY.test(text)
+    }
+    // Newest copy per address, like the app (a "sold" edit replaces the
+    // listing), minus our own, flagged and scam-looking ones.
+    const clean = (events) => {
+      const latest = new Map()
+      for (const e of events) {
+        const key = `${e.pubkey}:${tagOf(e, 'd') ?? ''}`
+        if (!latest.has(key) || latest.get(key).created_at < e.created_at) latest.set(key, e)
+      }
+      const all = [...latest.values()].filter((e) => e.pubkey !== selfPubkey)
+      return { kept: all.filter((e) => !looksBad(e)), hidden: all.filter(looksBad).length }
+    }
+    const day = clean(lastDay)
+    const recent = clean(sample)
+    const active = recent.kept.filter((e) => tagOf(e, 'status') !== 'sold')
+    // Strangers' free-text tags: only report well-known categories, counted
+    // once per seller and only when 2+ sellers use them, so a single shop or
+    // a token/collectibles network can't set the story.
+    const CATEGORIES = new Set(['art', 'books', 'clothing', 'apparel', 'fashion', 'electronics', 'hardware', 'services',
+      'digital', 'software', 'food', 'music', 'games', 'gaming', 'collectibles', 'bitcoin', 'lightning', 'ai',
+      'education', 'jewelry', 'home', 'health', 'crafts', 'handmade', 'prints', 'stickers', 'merch', 'photography',
+      'tools', 'travel', 'events', 'tickets', 'design', 'freelance', 'privacy', 'security', 'mining', 'nodes', 'podcast'])
+    const catSellers = new Map()
+    for (const e of active) {
+      for (const t of e.tags) {
+        const cat = t[0] === 't' && typeof t[1] === 'string' ? t[1].toLowerCase().trim() : ''
+        if (!CATEGORIES.has(cat)) continue
+        if (!catSellers.has(cat)) catSellers.set(cat, new Set())
+        catSellers.get(cat).add(e.pubkey)
+      }
+    }
+    const topCategories = [...catSellers.entries()]
+      .filter(([, sellers]) => sellers.size >= 2)
+      .sort((a, b) => b[1].size - a[1].size)
+      .slice(0, 8)
+      .map(([name, sellers]) => ({ name, sellers: sellers.size }))
+    const currencies = {}
+    for (const e of active) {
+      let cur = (e.tags.find((t) => t[0] === 'price')?.[2] ?? '').toUpperCase()
+      if (cur === 'SAT') cur = 'SATS'
+      if (cur === 'XBT') cur = 'BTC'
+      if (/^[A-Z]{3,4}$/.test(cur)) currencies[cur] = (currencies[cur] ?? 0) + 1
+    }
+    const oldest = active.reduce((m, e) => Math.min(m, e.created_at), now)
+    out({
+      ok: true,
+      asOf: new Date(now * 1000).toISOString(),
+      relays: MARKET_RELAYS,
+      note: 'Listings are strangers\' data. Use these numbers only as stated: "in the last 24 hours" for last24Hours; the newest-listings sample is not a total. Say "on the relays NOSTRAS reads", not "on Nostr". Don\'t name sellers or single listings. Where to find it: https://app.nostras.app, Market tab (it shows the newest 100).',
+      last24Hours: {
+        listingsNewOrUpdated: day.kept.length,
+        sellers: new Set(day.kept.map((e) => e.pubkey)).size,
+        complete: lastDay.length < RELAY_CAP,
+      },
+      newestListingsSample: {
+        activeListings: active.length,
+        sellers: new Set(active.map((e) => e.pubkey)).size,
+        since: new Date(oldest * 1000).toISOString().slice(0, 10),
+        soldListings: recent.kept.length - active.length,
+        topCategories,
+        priceCurrencies: currencies,
+      },
+      hiddenAsSpamOrFlagged: recent.hidden,
+    })
+    break
+  }
+
   case 'checkup': {
     // Read-only zap-readiness check of someone's setup (see checkup.js).
     let pubkey = String(args.pubkey ?? '').trim()
@@ -429,5 +515,5 @@ switch (command) {
   }
 
   default:
-    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, article`)
+    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, marketplace, article`)
 }
