@@ -6,6 +6,12 @@ import { BoardView } from './BoardView'
 import { viewBoard, setActiveView } from '../lib/navigation'
 import { isSecureImageUrl } from '../lib/parseContent'
 import { UsersIcon } from './icons'
+import { CommunityTabs, OtherTabHint } from './CommunityTabs'
+import { matchesCommunitySearch, useCommunitySearch } from '../lib/communityTabs'
+
+function hasDescriptionOrImage(meta: CommunityMeta): boolean {
+  return Boolean(meta.description?.trim() || isSecureImageUrl(meta.image))
+}
 
 function BoardCard({ meta, onSelect }: { meta: CommunityMeta; onSelect: () => void }) {
   return (
@@ -112,28 +118,28 @@ function CreateBoardForm({ onCreated }: { onCreated: (board: NDKEvent) => void }
 // called exactly once, here, never inside BoardView/BoardCard.
 export function BoardsView({ boardTarget }: { boardTarget?: NDKEvent | null } = {}) {
   const { boards, loading } = useCommunityList()
+  const search = useCommunitySearch()
 
   if (boardTarget) {
     return <BoardView board={boardTarget} onBack={() => setActiveView('boards')} />
   }
 
+  // Boards with a description or image first (2026-12-13): the list
+  // otherwise opened on empty test boards ("sharesies check f9d990").
+  // Stable sort, so each half keeps its original order.
+  const shown = boards
+    .filter(({ meta }) => matchesCommunitySearch(search, meta.name, meta.description))
+    .map((b, i) => ({ b, i, filled: Boolean(hasDescriptionOrImage(b.meta)) }))
+    .sort((x, y) => Number(y.filled) - Number(x.filled) || x.i - y.i)
+    .map(({ b }) => b)
+
   return (
     <div className="communities-view communities-list-view">
-      <span className="communities-icon">
-        <UsersIcon />
-      </span>
-      <h2 className="communities-heading">Boards</h2>
+      <CommunityTabs active="boards" />
       <p className="communities-lede">
-        Moderated post communities (NIP-72) — the same real protocol Amethyst's
-        own "Communities" feature uses. Anyone can post; a board's
-        moderators decide what's approved into visibility.
-      </p>
-      <p className="communities-lede communities-cross-link">
-        Looking for real-time group chat instead? That's{' '}
-        <button type="button" className="link-btn" onClick={() => setActiveView('communities')}>
-          Communities
-        </button>
-        , NOSTRAS's own relay-hosted NIP-29 feature.
+        Moderated post communities (NIP-72), the kind Amethyst calls
+        "Communities". Anyone can post; a board's moderators decide what's
+        approved.
       </p>
 
       <CreateBoardForm onCreated={(board) => viewBoard(board)} />
@@ -142,9 +148,11 @@ export function BoardsView({ boardTarget }: { boardTarget?: NDKEvent | null } = 
         <p className="field-hint">Loading boards…</p>
       ) : boards.length === 0 ? (
         <p className="feed-empty-hint">No boards yet — create the first one.</p>
+      ) : shown.length === 0 ? (
+        <OtherTabHint other="communities" search={search} />
       ) : (
         <div className="communities-group-list">
-          {boards.map(({ event, meta }) => (
+          {shown.map(({ event, meta }) => (
             <BoardCard key={event.id} meta={meta} onSelect={() => viewBoard(event)} />
           ))}
         </div>

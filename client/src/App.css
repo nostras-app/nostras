@@ -3408,27 +3408,16 @@ a.profile-external-identity:hover {
   padding: 12px 4px 4px;
 }
 
-.communities-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: var(--accent-bg);
-  color: var(--accent);
-  margin-bottom: 12px;
-}
-
-.communities-icon svg {
-  width: 22px;
-  height: 22px;
-}
-
-.communities-heading {
-  font-size: 20px;
-  font-weight: 700;
-  margin: 0 0 6px;
+/* Groups / Boards tabs and the shared search box (2026-12-13). Full
+   width and left-aligned, inside the otherwise centred list view. */
+.community-tabs-header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 16px;
+  text-align: left;
 }
 
 .communities-lede {
@@ -3437,15 +3426,6 @@ a.profile-external-identity:hover {
   line-height: 1.6;
   max-width: 460px;
   margin: 0 0 20px;
-}
-
-/* A second, quieter lede explaining paid groups — sits right below the
-   main description so an occasional user learns the option exists
-   before ever creating or opening a group, not only after stumbling
-   into a specific group's Admin tools. */
-.communities-paid-lede {
-  font-size: 13px;
-  margin-top: -12px;
 }
 
 .communities-create-form {

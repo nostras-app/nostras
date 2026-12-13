@@ -6,6 +6,9 @@ import { viewGroup, setActiveView } from '../lib/navigation'
 import { isSecureImageUrl } from '../lib/parseContent'
 import { UsersIcon } from './icons'
 import { DAO_PROPOSAL_FEE_SATS } from '../lib/dao'
+import { CommunityTabs, OtherTabHint } from './CommunityTabs'
+import { matchesCommunitySearch, useCommunitySearch } from '../lib/communityTabs'
+import { SUPPORT_GROUP_ID } from '../lib/supportGroup'
 
 function GroupCard({ group, onSelect }: { group: Group; onSelect: () => void }) {
   return (
@@ -110,6 +113,7 @@ function CreateGroupForm({ onCreated }: { onCreated: (id: string) => void }) {
 // picks list mode vs. chat mode, same shape as MessagesView's dmTarget.
 export function CommunitiesView({ groupTarget }: { groupTarget?: string | null } = {}) {
   const { groups, findGroup, loading } = useGroupList()
+  const search = useCommunitySearch()
 
   if (groupTarget) {
     // findGroup, not the (deleted-filtered) `groups` list — opening a
@@ -148,37 +152,21 @@ export function CommunitiesView({ groupTarget }: { groupTarget?: string | null }
     )
   }
 
+  // The help-and-feedback group first, then the rest as they come.
+  const shown = groups
+    .filter((g) => matchesCommunitySearch(search, g.name, g.about))
+    .sort((a, b) => Number(b.id === SUPPORT_GROUP_ID) - Number(a.id === SUPPORT_GROUP_ID))
+
   return (
     <div className="communities-view communities-list-view">
-      <span className="communities-icon">
-        <UsersIcon />
-      </span>
-      <h2 className="communities-heading">Communities</h2>
+      <CommunityTabs active="communities" />
       <p className="communities-lede">
-        Real-time group chat hosted on NOSTRAS's own relay (NIP-29) — your
-        existing Nostr identity, no separate account.
-      </p>
-      <p className="communities-lede communities-paid-lede">
-        Any group owner can also charge to post — set a price after
-        creating a group (Admin tools → "Require payment to post"). Sats
-        go straight to the owner, plus a small NOSTRAS fee for running
-        the payment check. Reading a group's chat is always free; only
-        posting can ever be gated.
-      </p>
-      <p className="communities-lede communities-paid-lede">
-        A group can also run as a DAO (Admin tools → "DAO mode"): admins
-        put Yes/No proposals to a vote, members vote, and NOSTRAS's DVM
-        counts the result and publishes it so anyone can check it ({DAO_PROPOSAL_FEE_SATS}
-        sats per proposal). The group's money stays in the owner's own
-        wallet; NOSTRAS never holds it.
-      </p>
-      <p className="communities-lede communities-cross-link">
-        Looking for moderated post communities instead — the kind other
-        clients like Amethyst call "Communities" (NIP-72)? That's{' '}
-        <button type="button" className="link-btn" onClick={() => setActiveView('boards')}>
-          Boards
-        </button>
-        , a separate feature.
+        Real-time group chat on NOSTRAS's own relay (NIP-29), with your
+        existing Nostr identity. Reading is always free. Owners can charge
+        to post (Admin tools → "Require payment to post") or run the group
+        as a DAO (Admin tools → "DAO mode"; NOSTRAS's DVM counts each vote
+        publicly, {DAO_PROPOSAL_FEE_SATS} sats per proposal). The group's
+        money stays in the owner's own wallet.
       </p>
 
       <CreateGroupForm onCreated={(id) => viewGroup(id)} />
@@ -202,9 +190,11 @@ export function CommunitiesView({ groupTarget }: { groupTarget?: string | null }
         <p className="field-hint">Loading groups…</p>
       ) : groups.length === 0 ? (
         <p className="feed-empty-hint">No groups yet — create the first one.</p>
+      ) : shown.length === 0 ? (
+        <OtherTabHint other="boards" search={search} />
       ) : (
         <div className="communities-group-list">
-          {groups.map((group) => (
+          {shown.map((group) => (
             <GroupCard key={group.id} group={group} onSelect={() => viewGroup(group.id)} />
           ))}
         </div>

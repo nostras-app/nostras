@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useActiveUser } from '../hooks/useActiveUser'
 import { useProfile } from '../hooks/useProfile'
 import { isSecureImageUrl } from '../lib/parseContent'
+import { lastCommunityTab } from '../lib/communityTabs'
 import type { View } from './NavRail'
 import {
   HomeIcon,
@@ -17,7 +18,6 @@ import {
   PencilIcon,
   StoreIcon,
   WalletIcon,
-  LayoutBoardIcon,
   BriefcaseIcon,
   MoreIcon,
 } from './icons'
@@ -35,9 +35,15 @@ function badgeLabel(count: number): string {
   return count > 99 ? '99+' : String(count)
 }
 
+// Communities covers both of its tabs: Groups ('communities') and Boards.
+function isTabActiveFor(activeView: View, view: View): boolean {
+  if (view === 'communities') return activeView === 'communities' || activeView === 'boards'
+  return activeView === view
+}
+
 const TABS: Item[] = [
   { view: 'home', label: 'Home', icon: <HomeIcon /> },
-  { view: 'communities', label: 'Groups', icon: <UsersIcon /> },
+  { view: 'communities', label: 'Community', icon: <UsersIcon /> },
   { view: 'marketplace', label: 'Market', icon: <StoreIcon /> },
   { view: 'notifications', label: 'Alerts', icon: <BellIcon /> },
   { view: 'messages', label: 'Messages', icon: <MessageSquareIcon /> },
@@ -45,7 +51,6 @@ const TABS: Item[] = [
 
 const MORE: Item[] = [
   { view: 'jobs', label: 'Job Board', icon: <BriefcaseIcon /> },
-  { view: 'boards', label: 'Boards', icon: <LayoutBoardIcon /> },
   { view: 'wallet', label: 'Wallet', icon: <WalletIcon /> },
   { view: 'search', label: 'Search', icon: <SearchIcon /> },
   { view: 'bookmarks', label: 'Bookmarks', icon: <BookmarkIcon /> },
@@ -86,6 +91,7 @@ export function BottomNav({
 
   const unreadFor = (view: View) =>
     view === 'notifications' ? unreadNotifications : view === 'messages' ? unreadMessages : 0
+  const isTabActive = (view: View) => isTabActiveFor(activeView, view)
   const moreActive = activeView === 'profile' || MORE.some((i) => i.view === activeView)
 
   return (
@@ -136,8 +142,8 @@ export function BottomNav({
             <button
               key={item.view}
               type="button"
-              className={`bottom-nav-tab${activeView === item.view ? ' bottom-nav-tab-active' : ''}`}
-              onClick={() => go(item.view)}
+              className={`bottom-nav-tab${isTabActive(item.view) ? ' bottom-nav-tab-active' : ''}`}
+              onClick={() => go(item.view === 'communities' ? lastCommunityTab() : item.view)}
               aria-label={unread > 0 ? `${item.label} (${unread} unread)` : item.label}
             >
               <span className="bottom-nav-icon">

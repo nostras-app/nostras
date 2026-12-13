@@ -1,6 +1,7 @@
 import { useActiveUser } from '../hooks/useActiveUser'
 import { useProfile } from '../hooks/useProfile'
 import { isSecureImageUrl } from '../lib/parseContent'
+import { lastCommunityTab } from '../lib/communityTabs'
 import {
   HomeIcon,
   BellIcon,
@@ -15,7 +16,6 @@ import {
   PencilIcon,
   StoreIcon,
   WalletIcon,
-  LayoutBoardIcon,
   BriefcaseIcon,
 } from './icons'
 
@@ -93,21 +93,15 @@ export function NavRail({
       >
         <HomeIcon />
       </button>
+      {/* Groups (NIP-29) and Boards (NIP-72) share one entry with two
+          tabs (2026-12-13); it opens the last tab used on this device. */}
       <button
         type="button"
-        className={`nav-rail-btn${activeClass('communities')}`}
-        onClick={() => onSelect('communities')}
+        className={`nav-rail-btn${activeView === 'communities' || activeView === 'boards' ? ' nav-rail-btn-active' : ''}`}
+        onClick={() => onSelect(lastCommunityTab())}
         title="Communities"
       >
         <UsersIcon />
-      </button>
-      <button
-        type="button"
-        className={`nav-rail-btn${activeClass('boards')}`}
-        onClick={() => onSelect('boards')}
-        title="Boards"
-      >
-        <LayoutBoardIcon />
       </button>
       <button
         type="button"
