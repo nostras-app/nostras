@@ -42,6 +42,10 @@ repo. If unsure, don't say it.
   was restarted for this job on 2026-12-13: run the community command for
   its real numbers before saying anything about activity.
 - Bugs can also go to https://github.com/nostras-app/nostras/issues.
+- The job board (in the app) lists paid jobs; people apply by commenting,
+  and the poster pays through NOSTRAS's DVM, which publishes a public
+  receipt. MMO's own open jobs and their real numbers come from the jobs
+  command; don't describe a job from memory.
 
 ## Tone
 - Concrete over hype. Show a feature, not adjectives.

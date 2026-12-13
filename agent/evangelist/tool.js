@@ -51,6 +51,25 @@ const selfPubkey = signer.pubkey
 const COMMUNITY_GROUP_ID = 'f2f30fc6-e07b-4912-9fdb-030bb933deee'
 const COMMUNITY_URL = `https://app.nostras.app/?group=${COMMUNITY_GROUP_ID}`
 const COMMUNITY_POST_GAP_SEC = 7 * 24 * 60 * 60
+// Job board (kind:32406, NOSTRAS-specific). The agent only ever promotes
+// the operator's own jobs; strangers' jobs are only counted.
+const KIND_JOB_OFFER = 32406
+const JOBS_POST_GAP_SEC = 7 * 24 * 60 * 60
+function jobLink(e) {
+  const naddr = nip19.naddrEncode({ kind: KIND_JOB_OFFER, pubkey: e.pubkey, identifier: e.tags.find((t) => t[0] === 'd')?.[1] ?? '', relays: ['wss://nostras.app'] })
+  return `https://app.nostras.app/?nostr=${naddr}`
+}
+// True when a note links to any job offer (an naddr of kind 32406).
+function linksToJob(text) {
+  for (const m of String(text).matchAll(/naddr1[0-9a-z]+/g)) {
+    try {
+      const d = nip19.decode(m[0])
+      if (d.type === 'naddr' && d.data.kind === KIND_JOB_OFFER) return true
+    } catch {}
+  }
+  return false
+}
+
 // Accounts run by the operator, not counted as community members.
 const BRAND_PUBKEY = 'bb5058aa4c762326b2c02390063f99ace7a7e4c34955d810fb5f44b8de48f355'
 
@@ -221,6 +240,11 @@ switch (command) {
     if (aboutCommunity && now < (ledger.lastCommunityPostAt ?? 0) + COMMUNITY_POST_GAP_SEC) {
       fail('already posted about the community in the last 7 days')
     }
+    // Same for the job board: one post a week linking to a job.
+    const aboutJob = linksToJob(args.content)
+    if (aboutJob && now < (ledger.lastJobsPostAt ?? 0) + JOBS_POST_GAP_SEC) {
+      fail('already posted about a job in the last 7 days')
+    }
     const tags = (Array.isArray(args.hashtags) ? args.hashtags : [])
       .slice(0, 5)
       .map((t) => ['t', String(t).replace(/^#/, '').toLowerCase()])
@@ -230,6 +254,7 @@ switch (command) {
     day.post += 1
     ledger.lastPostAt = now
     if (aboutCommunity && !result.dryRun) ledger.lastCommunityPostAt = now
+    if (aboutJob && !result.dryRun) ledger.lastJobsPostAt = now
     saveLedger(ledger)
     out(result)
     break
@@ -469,6 +494,64 @@ switch (command) {
     break
   }
 
+  case 'jobs': {
+    // Read-only facts about the operator's jobs on the NOSTRAS job board,
+    // so posts about them rest on real numbers. The operator's own job
+    // text is included (it's his); applications are strangers' words, so
+    // only counted. Payments count only with a DVM receipt (NIP-32
+    // job-paid label signed by the DVM's identity).
+    const RELAYS = ['wss://nostras.app']
+    const all = await fetchEvents({ kinds: [KIND_JOB_OFFER], limit: 500 }, RELAYS, 10000)
+    const latest = new Map()
+    for (const e of all) {
+      const key = `${e.pubkey}:${e.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`
+      if (!latest.has(key) || latest.get(key).created_at < e.created_at) latest.set(key, e)
+    }
+    const statusOf = (e) => {
+      const v = e.tags.find((t) => t[0] === 'status')?.[1]
+      return v === 'paid' || v === 'closed' ? v : 'open'
+    }
+    const jobs = [...latest.values()]
+    const mine = jobs.filter((e) => e.pubkey === OWNER_PUBKEY)
+    const announcements = await fetchEvents({ kinds: [31990], '#d': ['nostras-dvm'], limit: 50 }, RELAYS, 8000)
+    const dvmPubkey = announcements.sort((a, b) => b.created_at - a.created_at)[0]?.pubkey
+    const openJobs = []
+    for (const e of mine.filter((j) => statusOf(j) === 'open')) {
+      const address = `${KIND_JOB_OFFER}:${e.pubkey}:${e.tags.find((t) => t[0] === 'd')?.[1] ?? ''}`
+      const comments = await fetchEvents({ kinds: [1111], '#A': [address], limit: 500 }, RELAYS, 8000)
+      const applications = comments.filter((c) => c.pubkey !== e.pubkey)
+      const receipts = dvmPubkey
+        ? (await fetchEvents({ kinds: [1985], authors: [dvmPubkey], '#l': ['job-paid'], '#a': [address], limit: 100 }, RELAYS, 8000))
+            .filter((r) => r.pubkey === dvmPubkey)
+        : []
+      const reward = e.tags.find((t) => t[0] === 'reward')
+      openJobs.push({
+        title: e.tags.find((t) => t[0] === 'title')?.[1] ?? '',
+        reward: reward ? `${reward[1]} ${reward[2] ?? ''}`.trim() : null,
+        skillTags: e.tags.filter((t) => t[0] === 't').map((t) => t[1]),
+        postedAt: new Date(e.created_at * 1000).toISOString(),
+        link: jobLink(e),
+        description: e.content.slice(0, 2000),
+        applications: applications.length,
+        applicants: new Set(applications.map((c) => c.pubkey)).size,
+        paymentsWithReceipt: receipts.length,
+      })
+    }
+    const lastPost = ledger.lastJobsPostAt ?? 0
+    out({
+      ok: true,
+      asOf: new Date(now * 1000).toISOString(),
+      board: 'https://app.nostras.app (Job Board)',
+      operatorOpenJobs: openJobs,
+      operatorPastJobs: mine.filter((e) => statusOf(e) !== 'open').length,
+      otherPeoplesOpenJobs: jobs.filter((e) => e.pubkey !== OWNER_PUBKEY && statusOf(e) === 'open').length,
+      yourLastJobPost: lastPost ? new Date(lastPost * 1000).toISOString() : null,
+      nextJobPostAllowed: lastPost ? new Date((lastPost + JOBS_POST_GAP_SEC) * 1000).toISOString() : 'now',
+      note: 'Promote only operatorOpenJobs (MMO\'s own), using their own terms (reward, deadline, rules) exactly as in the description; link with the job\'s link. Never promote, name or describe other people\'s jobs (count only). Applications and payments: use only these numbers, never quote or name applicants. A payment counts only with a receipt. One post a week linking to a job (the post command refuses more); a reply pointing someone who asks about earning sats or reporting a bug to the job is fine.',
+    })
+    break
+  }
+
   case 'community': {
     // Read-only facts about the Nostras Users community, so posts about it
     // rest on real activity. Counts only, no message text: messages are
@@ -563,5 +646,5 @@ switch (command) {
   }
 
   default:
-    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, marketplace, community, article`)
+    fail(`unknown command "${command}". Commands: limits, wallet, search, thread, post, reply, react, zap, checkup, marketplace, community, jobs, article`)
 }
