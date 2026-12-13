@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import type { NDKEvent } from '@nostr-dev-kit/ndk'
 import { useProfile } from '../hooks/useProfile'
 import { useComments } from '../hooks/useComments'
@@ -8,6 +8,9 @@ import { formatRelativeTime } from '../lib/time'
 import { viewProfile } from '../lib/navigation'
 import { isSecureImageUrl } from '../lib/parseContent'
 import { externalIdentityProfileUrl } from '../lib/externalIdentities'
+import { useMediaAttachments, MEDIA_ACCEPT } from '../hooks/useMediaAttachments'
+import { NoteContent } from './NoteContent'
+import { ImageIcon, XIcon } from './icons'
 
 function CommentRow({
   comment,
@@ -48,9 +51,12 @@ function CommentRow({
           GitHub: {github?.identity}
         </a>
       )}
-      {/* NIP-22 content is plaintext only (no HTML/Markdown/formatting per
-          the spec itself) — rendered as-is, no segment parsing needed. */}
-      <p className="comment-content">{comment.content}</p>
+      {/* NIP-22 content is plaintext (no HTML/Markdown). NoteContent only
+          turns bare media URLs, links and nostr: mentions into elements,
+          so attached photos, videos and audio play inline (2026-12-14). */}
+      <div className="comment-content">
+        <NoteContent content={comment.content} tags={comment.tags} />
+      </div>
       {renderExtra?.(comment)}
     </li>
   )
@@ -82,14 +88,18 @@ export function CommentSection({
   const [content, setContent] = useState('')
   const [posting, setPosting] = useState(false)
   const [error, setError] = useState('')
+  const media = useMediaAttachments()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const body = media.withMedia(content)
 
   async function handlePost() {
-    if (!content.trim()) return
+    if (!body || media.uploading) return
     setPosting(true)
     setError('')
     try {
-      await publishComment(rootEvent, content.trim())
+      await publishComment(rootEvent, body)
       setContent('')
+      media.clear()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not post comment')
     } finally {
@@ -121,15 +131,54 @@ export function CommentSection({
           placeholder={placeholder}
           rows={2}
         />
+        {media.attachments.length > 0 && (
+          <div className="composer-attachments">
+            {media.attachments.map((a) => (
+              <div key={a.id} className="composer-attachment-chip">
+                {a.status === 'uploading' && <span>Uploading {a.file.name}…</span>}
+                {a.status === 'done' && <span>✓ {a.file.name}</span>}
+                {a.status === 'error' && <span className="alert-error">{a.error}</span>}
+                <button
+                  type="button"
+                  className="composer-attachment-remove"
+                  onClick={() => media.remove(a.id)}
+                  title="Remove"
+                >
+                  <XIcon />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         {error && <p className="alert-error">{error}</p>}
         <div className="btn-row">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={MEDIA_ACCEPT}
+            multiple
+            hidden
+            onChange={(e) => {
+              media.addFiles(e.target.files)
+              e.target.value = ''
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm composer-attach-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Attach photo, video or audio"
+            aria-label="Attach photo, video or audio"
+          >
+            <ImageIcon />
+          </button>
           <button
             type="button"
             className="btn btn-primary btn-sm"
             onClick={handlePost}
-            disabled={posting || !content.trim()}
+            disabled={posting || media.uploading || !body}
           >
-            {posting ? 'Posting…' : 'Post comment'}
+            {posting ? 'Posting…' : media.uploading ? 'Uploading…' : 'Post comment'}
           </button>
         </div>
       </div>
