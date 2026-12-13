@@ -165,6 +165,66 @@ a real narrow width and confirm
 the browser, the same technique already established in this project's
 own history. Skip this step for changes with no layout/CSS impact.
 
+### 0f. Long-unbroken-string stress test (client, any change that adds text from strangers)
+
+The most-repeated layout bug in this project: a stranger's text with no
+break point (a raw `nostr:npub1…`, a long URL, a name like
+`Chuck_Chord_Banters_Weekly_Top_10_Cornfield_Chronicles`) runs out of
+its card and widens the whole page. Found in August (reply snippets,
+article bodies) and three more times on 2026-12-13 (the reply snippet
+on iPhone, board names in Communities, then author names and article
+titles found by this very test). A grep for missing CSS rules is too
+noisy (`overflow-wrap` is inherited, many headings are our own fixed
+text), so this check runs in the browser instead.
+
+Run a production build (`VITE_RELAY_URL=wss://nostras.app npx vite
+build && npx vite preview`), open it in guest mode ("Look around first";
+publishes nothing), open each view you touched (at least Home,
+Community > Groups and Boards, Market, Job Board), and run this in the
+page (Claude in Chrome's javascript tool, or the console). It puts a
+200-character unbroken string into every visible name/title/label/
+heading, measures, then puts the original text back:
+
+```js
+(() => {
+  const LONG = 'W'.repeat(40) + '_' + 'x'.repeat(159)
+  // Classes that only ever show NOSTRAS's own fixed text: not findings.
+  const STATIC = /^(search-section-title|settings-section-title|settings-subsection-title|profile-field-label|relay-status-label|about-|comment-section-title|single-note-replies-heading|translate-panel-label|zap-goal-progress-label)/
+  const sel = '[class*="name"], [class*="title"], [class*="label"], [class*="heading"]'
+  const cardSel = '.feed-item, .card, .dm-bubble, [class*="card"], .follow-list-row, .dm-thread-header'
+  const root = document.querySelector('.view-panel-active') || document
+  const els = [...root.querySelectorAll(sel)].filter((el) => {
+    const r = el.getBoundingClientRect()
+    return r.width > 0 && el.children.length === 0 && el.textContent.trim()
+      && !el.closest('input, textarea, select') && !STATIC.test(String(el.className))
+  })
+  const saved = els.map((el) => [el, el.textContent])
+  for (const el of els) el.textContent = LONG
+  const pageW = document.documentElement.clientWidth
+  const bad = []
+  for (const el of els) {
+    const r = el.getBoundingClientRect()
+    const card = el.parentElement?.closest(cardSel)
+    const limit = card ? card.getBoundingClientRect().right : pageW
+    const spills = el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === 'visible'
+    if (r.right > limit + 1 || spills) bad.push(String(el.className).split(' ')[0] + (spills ? ' (text spills out)' : ''))
+  }
+  const pageOverflow = document.documentElement.scrollWidth > pageW
+  for (const [el, text] of saved) el.textContent = text
+  return { checked: els.length, pageOverflow, overflowing: [...new Set(bad)] }
+})()
+```
+
+Pass = `overflowing: []` and `pageOverflow: false` on every view. Each
+class it names holds text that escapes its box: fix it with an ellipsis
+for one-line names (`min-width: 0; overflow: hidden; text-overflow:
+ellipsis; white-space: nowrap`, plus `min-width: 0` on the flex parent)
+or wrapping for titles (`overflow-wrap: anywhere` **and** `word-break:
+break-word`: `overflow-wrap` alone didn't stop the iPhone case, Safari
+honours `word-break`). If a hit only ever shows our own fixed text, add
+it to `STATIC` instead, with care. Chrome can't stand in for Safari
+completely: after a fix for this class, have MMO look on his iPhone.
+
 ### 0e. Server: process-group-without-http_service liveness (server changes only)
 
 Not a grep — a standing reminder inline here since it's server-specific

@@ -1549,6 +1549,30 @@ a.profile-external-identity:hover {
   display: flex;
   align-items: baseline;
   gap: 6px;
+  min-width: 0;
+}
+
+/* A stranger's long display name with no break point ran past the card
+   and widened the page (found 2026-12-13 by the health-check stress
+   test, Section 0f). The name gives way first; time and menu keep their
+   size. */
+.feed-item-meta > .feed-item-name-btn,
+.feed-item-meta > .feed-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-item-meta > .feed-item-name-btn > .feed-item-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed-item-meta > :not(.feed-item-name-btn):not(.feed-item-name) {
+  flex: none;
 }
 
 .feed-item-name {
@@ -2927,6 +2951,13 @@ a.profile-external-identity:hover {
   display: flex;
   align-items: center;
   gap: 6px;
+  /* A stranger's title with no break point spilled out of the card
+     (health-check stress test, 2026-12-13). word-break: break-word is
+     the fallback iOS Safari honours; it breaks a word only if it can't
+     fit otherwise. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .article-card-lock {
