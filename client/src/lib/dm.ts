@@ -2,6 +2,7 @@ import { NDKEvent, NDKRelaySet, giftWrap, giftUnwrap } from '@nostr-dev-kit/ndk'
 import type { NDKUser } from '@nostr-dev-kit/ndk'
 import { ndk, devPublishRelaySet, localRelayUrl, authorQueryRelaySet } from './ndk'
 import { makeRelayConnectionFilter } from './relayFilter'
+import { resolveMovedRelay } from './relayAliases'
 import { fetchLatestReplaceableEvent } from './fetchLatestReplaceable'
 
 // NIP-17 direct messages: an unsigned kind:14 "rumor" gets sealed (kind:13)
@@ -149,17 +150,19 @@ async function lookupRecipientDmRelays(pubkey: string): Promise<string[]> {
       authorQueryRelaySet,
     )
     const dmRelays = dmList ? parseDmRelayTags(dmList.tags) : []
-    if (dmRelays.length > 0) return dmRelays.filter(isAllowedRelayUrl)
+    if (dmRelays.length > 0) return dmRelays.map(resolveMovedRelay).filter(isAllowedRelayUrl)
 
     const relayList = await fetchLatestReplaceableEvent(
       { kinds: [RELAY_LIST_KIND], authors: [pubkey] },
       authorQueryRelaySet,
     )
-    const writeRelays =
+    // NIP-65: messages *to* someone go to their read (inbox) relays,
+    // not their write relays (fixed 2026-12-14; this used to pick write).
+    const readRelays =
       relayList?.tags
-        .filter((t) => t[0] === 'r' && !!t[1] && t[2] !== 'read')
+        .filter((t) => t[0] === 'r' && !!t[1] && t[2] !== 'write')
         .map((t) => t[1]) ?? []
-    return writeRelays.filter(isAllowedRelayUrl)
+    return readRelays.map(resolveMovedRelay).filter(isAllowedRelayUrl)
   } catch {
     return []
   }
@@ -172,6 +175,34 @@ async function lookupRecipientDmRelays(pubkey: string): Promise<string[]> {
 // `kind`/`extraTags` send a NIP-17 kind:15 file message (content = the
 // encrypted file's URL, tags from encryptAndUploadFile) through the same
 // seal/wrap/publish path.
+// Where *my* DMs land (2026-12-14): other apps deliver to my kind:10050
+// list, or without one to the read relays of my kind:10002 list, often
+// relays NOSTRAS doesn't read by default (MMO's old NIP-04 DMs were only
+// on relay.mostr.pub). Both lists are merged so nothing sent under either
+// rule is missed; capped so a huge relay list can't open dozens of sockets.
+const MAX_INBOX_RELAYS = 16
+
+export async function discoverOwnDmInboxRelays(pubkey: string): Promise<string[]> {
+  try {
+    const [dmList, relayList] = await Promise.all([
+      fetchLatestReplaceableEvent({ kinds: [DM_RELAY_LIST_KIND], authors: [pubkey] }, authorQueryRelaySet),
+      fetchLatestReplaceableEvent({ kinds: [RELAY_LIST_KIND], authors: [pubkey] }, authorQueryRelaySet),
+    ])
+    const urls = [
+      ...(dmList ? parseDmRelayTags(dmList.tags) : []),
+      ...(relayList?.tags.filter((t) => t[0] === 'r' && !!t[1] && t[2] !== 'write').map((t) => t[1]) ?? []),
+    ]
+    const unique: string[] = []
+    for (const u of urls.map(resolveMovedRelay).filter(isAllowedRelayUrl)) {
+      const key = u.replace(/\/+$/, '')
+      if (!unique.some((x) => x.replace(/\/+$/, '') === key)) unique.push(u)
+    }
+    return unique.slice(0, MAX_INBOX_RELAYS)
+  } catch {
+    return []
+  }
+}
+
 export async function sendDirectMessage(
   recipient: NDKUser,
   content: string,

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { NDKEvent } from '@nostr-dev-kit/ndk'
+import { NDKRelaySet, type NDKSubscription } from '@nostr-dev-kit/ndk'
 import { ndk, authorQueryRelaySet } from '../lib/ndk'
 import { useActiveUser } from './useActiveUser'
 import { useRelayStatus } from './useRelayStatus'
-import { decryptGiftWrap, decryptNip04Dm, LEGACY_DM_KIND, type DecryptedDm } from '../lib/dm'
+import { decryptGiftWrap, decryptNip04Dm, discoverOwnDmInboxRelays, LEGACY_DM_KIND, type DecryptedDm } from '../lib/dm'
 import { canSkipDecrypt, useDmHidden } from '../lib/dmHidden'
 
 // See useNoteFeed.ts's own comment — same missing-EOSE-fallback bug
@@ -144,15 +145,34 @@ export function useDirectMessages(active: boolean) {
     legacyIn.on('event', onEvent)
     legacyOut.on('event', onEvent)
 
+    // Plus my own inbox relays (kind:10050, else kind:10002 read relays),
+    // where other apps deliver DMs to me. Duplicates are dropped by id above.
+    let inboxSub: NDKSubscription | null = null
+    let cancelled = false
+    const myPubkey = activeUser.pubkey
+    discoverOwnDmInboxRelays(myPubkey).then((urls) => {
+      if (cancelled || urls.length === 0) return
+      inboxSub = ndk.subscribe(
+        [
+          { kinds: [1059], '#p': [myPubkey], limit: 200 },
+          { kinds: [LEGACY_DM_KIND], '#p': [myPubkey], limit: 200 },
+        ],
+        { relaySet: NDKRelaySet.fromRelayUrls(urls, ndk) },
+      )
+      inboxSub.on('event', onEvent)
+    })
+
     sub.on('eose', () => setLoading(false))
 
     const eoseFallback = setTimeout(() => setLoading(false), EOSE_FALLBACK_MS)
 
     return () => {
       clearTimeout(eoseFallback)
+      cancelled = true
       sub.stop()
       legacyIn.stop()
       legacyOut.stop()
+      inboxSub?.stop()
     }
   }, [activeUser, generation])
 
