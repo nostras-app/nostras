@@ -210,6 +210,37 @@ export async function sendDirectMessage(
   )
 }
 
+// NIP-04 (kind:4), the old DM format many apps used for years. Read-only
+// in NOSTRAS (2026-12-14): shown in the conversation, replies go out as
+// NIP-17. Unlike a gift wrap, sender and recipient are public, and the
+// event's own created_at is the real send time.
+export const LEGACY_DM_KIND = 4
+
+export async function decryptNip04Dm(event: NDKEvent, myPubkey: string): Promise<DecryptedDm | null> {
+  try {
+    if (!ndk.signer || event.kind !== LEGACY_DM_KIND) return null
+    const recipient = event.tags.find((t) => t[0] === 'p')?.[1]
+    if (!recipient || !event.content) return null
+    const mine = event.pubkey === myPubkey
+    if (!mine && recipient !== myPubkey) return null
+    const peer = mine ? recipient : event.pubkey
+    const content = await ndk.signer.decrypt(ndk.getUser({ pubkey: peer }), event.content, 'nip04')
+    if (!content) return null
+    return {
+      id: event.id,
+      wrapId: event.id,
+      senderPubkey: event.pubkey,
+      recipientPubkey: recipient,
+      createdAt: event.created_at ?? 0,
+      content,
+      kind: LEGACY_DM_KIND,
+      tags: event.tags,
+    }
+  } catch {
+    return null
+  }
+}
+
 // Returns null for anything that doesn't decrypt/parse as a valid rumor —
 // e.g. a gift wrap addressed to someone else that happened to also
 // mention us, or a malformed event. Failing closed here (skip, don't

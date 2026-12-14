@@ -2664,6 +2664,18 @@ a.profile-external-identity:hover {
   width: min(320px, 100%);
 }
 
+.dm-unknown-senders {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dm-unknown-senders .dm-conversation-list {
+  align-self: stretch;
+}
+
 .dm-file-status {
   margin: 0;
   font-size: 13px;

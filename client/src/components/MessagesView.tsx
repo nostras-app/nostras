@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { nip19 } from '@nostr-dev-kit/ndk'
 import { ndk } from '../lib/ndk'
 import { useActiveUser } from '../hooks/useActiveUser'
-import { useProfile } from '../hooks/useProfile'
+import { useProfile, getCachedProfile, useProfileCacheVersion } from '../hooks/useProfile'
 import { viewProfile } from '../lib/navigation'
 import type { Conversation } from '../hooks/useDirectMessages'
-import { sendDirectMessage } from '../lib/dm'
+import { sendDirectMessage, LEGACY_DM_KIND } from '../lib/dm'
 import { formatRelativeTime } from '../lib/time'
 import { ArrowLeftIcon, ImageIcon, MessageSquareIcon, TrashIcon, XIcon } from './icons'
 import { NoteContent } from './NoteContent'
@@ -31,6 +31,26 @@ function ConversationList({
   decrypting: boolean
   onSelect: (peerPubkey: string) => void
 }) {
+  const activeUser = useActiveUser()
+  const [showUnknown, setShowUnknown] = useState(false)
+  const profileVersion = useProfileCacheVersion()
+  // Old-format (NIP-04) conversations from a sender with no profile that
+  // you never answered: nearly always spam (a wave of ~30 such senders on
+  // 2026-11-03). Collapsed, but still mounted, so their rows keep fetching
+  // profiles and a real sender moves up as soon as one arrives.
+  const { known, unknown } = useMemo(() => {
+    void profileVersion
+    const known: Conversation[] = []
+    const unknown: Conversation[] = []
+    for (const c of conversations) {
+      const legacyOnly = c.messages.every((m) => m.kind === LEGACY_DM_KIND)
+      const replied = c.messages.some((m) => m.senderPubkey === activeUser?.pubkey)
+      if (legacyOnly && !replied && !getCachedProfile(c.peerPubkey)) unknown.push(c)
+      else known.push(c)
+    }
+    return { known, unknown }
+  }, [conversations, activeUser, profileVersion])
+
   if (loading && conversations.length === 0) {
     return (
       <div className="feed-empty">
@@ -64,11 +84,28 @@ function ConversationList({
   }
 
   return (
+    <>
     <ul className="dm-conversation-list">
-      {conversations.map((c) => (
+      {known.map((c) => (
         <ConversationRow key={c.peerPubkey} conversation={c} onSelect={onSelect} />
       ))}
     </ul>
+    {unknown.length > 0 && (
+      <div className="dm-unknown-senders">
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowUnknown((v) => !v)}>
+          {showUnknown ? 'Hide' : 'Show'} old-format DMs from {unknown.length} unknown sender
+          {unknown.length === 1 ? '' : 's'}
+        </button>
+        {/* style, not the hidden attribute: .dm-conversation-list's
+            display:flex would override it. */}
+        <ul className="dm-conversation-list" style={showUnknown ? undefined : { display: 'none' }}>
+          {unknown.map((c) => (
+            <ConversationRow key={c.peerPubkey} conversation={c} onSelect={onSelect} />
+          ))}
+        </ul>
+      </div>
+    )}
+    </>
   )
 }
 
@@ -125,6 +162,9 @@ function Thread({
   const profile = useProfile(peerPubkey)
   const label = peerLabel(peerPubkey, profile?.name || profile?.displayName)
   const messages = conversation?.messages ?? []
+  // Every message so far came in the old NIP-04 format: replies still go
+  // out as NIP-17, which their app may not read.
+  const legacyOnly = messages.length > 0 && messages.every((m) => m.kind === LEGACY_DM_KIND)
   const npub = nip19.npubEncode(peerPubkey)
 
   const [draft, setDraft] = useState('')
@@ -263,7 +303,14 @@ function Thread({
               )}
             </div>
             <div className="dm-bubble-footer">
-              <span className="dm-bubble-time">{formatRelativeTime(msg.createdAt)}</span>
+              <span className="dm-bubble-time">
+                {formatRelativeTime(msg.createdAt)}
+                {msg.kind === LEGACY_DM_KIND && (
+                  <span title="Sent in the old DM format (NIP-04): the relay can see who wrote to whom">
+                    {' · old format'}
+                  </span>
+                )}
+              </span>
               <button
                 type="button"
                 className="dm-bubble-delete"
@@ -279,6 +326,12 @@ function Thread({
       </div>
 
       <div className="dm-compose">
+        {legacyOnly && (
+          <p className="field-hint">
+            This person wrote in the old DM format (NIP-04). Your reply is sent as NIP-17; if their app
+            doesn't support it yet, they won't see it there.
+          </p>
+        )}
         <textarea
           className="textarea"
           value={draft}

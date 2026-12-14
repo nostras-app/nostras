@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { NDKEvent } from '@nostr-dev-kit/ndk'
-import { ndk } from '../lib/ndk'
+import { ndk, authorQueryRelaySet } from '../lib/ndk'
 import { useActiveUser } from './useActiveUser'
 import { useRelayStatus } from './useRelayStatus'
-import { decryptGiftWrap, type DecryptedDm } from '../lib/dm'
+import { decryptGiftWrap, decryptNip04Dm, LEGACY_DM_KIND, type DecryptedDm } from '../lib/dm'
 import { canSkipDecrypt, useDmHidden } from '../lib/dmHidden'
 
 // See useNoteFeed.ts's own comment — same missing-EOSE-fallback bug
@@ -66,7 +66,10 @@ export function useDirectMessages(active: boolean) {
   decryptOneRef.current = (wrap: NDKEvent) => {
     pendingWrapsRef.current.delete(wrap.id)
     setPendingCount(pendingWrapsRef.current.size)
-    decryptGiftWrap(wrap).then((decrypted) => {
+    const me = currentUserRef.current
+    const decrypt =
+      wrap.kind === LEGACY_DM_KIND ? (me ? decryptNip04Dm(wrap, me) : Promise.resolve(null)) : decryptGiftWrap(wrap)
+    decrypt.then((decrypted) => {
       if (!decrypted) return
       setMessages((prev) => {
         if (prev.some((m) => m.wrapId === decrypted.wrapId)) return prev
@@ -112,20 +115,34 @@ export function useDirectMessages(active: boolean) {
       limit: 200,
     })
 
-    sub.on('event', (wrap: NDKEvent) => {
+    // NIP-04 (kind:4) DMs, read-only (2026-12-14): to me, and the ones I
+    // sent (an authors query, so authorQueryRelaySet per the relay-scoping
+    // rule). Same lazy-decrypt pipeline as gift wraps.
+    const legacyIn = ndk.subscribe({ kinds: [LEGACY_DM_KIND], '#p': [activeUser.pubkey], limit: 200 })
+    const legacyOut = ndk.subscribe(
+      { kinds: [LEGACY_DM_KIND], authors: [activeUser.pubkey], limit: 200 },
+      { relaySet: authorQueryRelaySet },
+    )
+
+    const onEvent = (wrap: NDKEvent) => {
       if (seenWrapIds.has(wrap.id)) return
       seenWrapIds.add(wrap.id)
       // Messages the user deleted are never decrypted again (the expensive
       // part of loading DMs with a bunker signer) and never count as unread.
       if (canSkipDecrypt(wrap.id)) return
-      setWrapIds((prev) => [...prev, wrap.id])
+      // Old-format DMs don't feed the unread badge: an existing NIP-04
+      // inbox (often mostly spam) would otherwise light it up all at once.
+      if (wrap.kind !== LEGACY_DM_KIND) setWrapIds((prev) => [...prev, wrap.id])
       if (activeRef.current) {
         decryptOneRef.current(wrap)
       } else {
         pendingWrapsRef.current.set(wrap.id, wrap)
         setPendingCount(pendingWrapsRef.current.size)
       }
-    })
+    }
+    sub.on('event', onEvent)
+    legacyIn.on('event', onEvent)
+    legacyOut.on('event', onEvent)
 
     sub.on('eose', () => setLoading(false))
 
@@ -134,6 +151,8 @@ export function useDirectMessages(active: boolean) {
     return () => {
       clearTimeout(eoseFallback)
       sub.stop()
+      legacyIn.stop()
+      legacyOut.stop()
     }
   }, [activeUser, generation])
 
