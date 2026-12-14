@@ -1,4 +1,5 @@
 import { normalizeRelayUrl } from '@nostr-dev-kit/ndk'
+import { resolveMovedRelay } from './relayAliases'
 
 // Pure localStorage CRUD, deliberately no `ndk` import here — `ndk.ts`
 // imports getCustomRelays() to seed its explicitRelayUrls at startup, so
@@ -42,8 +43,11 @@ function persist(urls: string[]) {
 
 // Returns the normalized URL that was added, or null if it was already
 // present. Caller is expected to have validated with isValidRelayUrl first.
+//
+// A moved relay is stored under its new address (lib/relayAliases.ts), so
+// Settings shows and checks the relay we actually connect to.
 export function addCustomRelayUrl(url: string): string | null {
-  const normalized = normalizeRelayUrl(url)
+  const normalized = normalizeRelayUrl(resolveMovedRelay(url))
   const existing = getCustomRelays()
   if (existing.includes(normalized)) return null
   persist([...existing, normalized])

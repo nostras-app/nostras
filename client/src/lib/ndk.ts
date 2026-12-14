@@ -1,6 +1,23 @@
 import NDK, { NDKRelaySet } from '@nostr-dev-kit/ndk'
 import { getCustomRelays } from './customRelays'
 import { makeRelayConnectionFilter } from './relayFilter'
+import { resolveMovedRelay } from './relayAliases'
+
+// Moved relays (lib/relayAliases.ts), applied everywhere (2026-12-14):
+// every NDK connection goes through NDKRelaySet.fromRelayUrls (relay
+// sets, outbox lookups, relay hints) or ndk.pool.getRelay (patched below,
+// after the instance exists), so the old address is swapped for the new
+// one before NDK ever opens a socket. Mapped URLs are deduplicated so a
+// list naming both the old and new address yields one relay.
+function resolveMovedRelays(urls: string[]): string[] {
+  return [...new Set(urls.map(resolveMovedRelay))]
+}
+const originalFromRelayUrls = NDKRelaySet.fromRelayUrls.bind(NDKRelaySet)
+NDKRelaySet.fromRelayUrls = ((relayUrls: string[], ...rest: unknown[]) =>
+  (originalFromRelayUrls as (...args: unknown[]) => NDKRelaySet)(
+    resolveMovedRelays(relayUrls),
+    ...rest,
+  )) as typeof NDKRelaySet.fromRelayUrls
 
 // The self-hosted khatru node (server/). Defaults to localhost for local
 // dev; the deployed build sets VITE_RELAY_URL (e.g. wss://nostras.app) at
@@ -20,7 +37,7 @@ export const publicRelayUrls = ['wss://nos.lol', 'wss://relay.primal.net']
 // User-added relays (Settings > Relays), persisted in localStorage —
 // included at startup so a reload reconnects to them without the user
 // having to re-add anything.
-export const explicitRelayUrls = [localRelayUrl, ...publicRelayUrls, ...getCustomRelays()]
+export const explicitRelayUrls = resolveMovedRelays([localRelayUrl, ...publicRelayUrls, ...getCustomRelays()])
 
 // No default signer here — which of a local key, NIP-46 bunker, or NIP-07
 // extension to use is decided by AuthGate.tsx on first load (or restored
@@ -57,6 +74,18 @@ export const ndk = new NDK({
   clientName: 'Nostras',
   clientNip89: '31990:0da1a169a4e684d0b0ac1a370871575e4b8f3c56c8a7411b9ff7f27aea6c90e7:2vr3lgb0',
 })
+
+// See resolveMovedRelays above: the pool's own lookup, used for relay
+// hints and NDK's internal connections.
+{
+  const pool = ndk.pool
+  const originalGetRelay = pool.getRelay.bind(pool)
+  pool.getRelay = ((url: string, ...rest: unknown[]) =>
+    (originalGetRelay as (...args: unknown[]) => ReturnType<typeof originalGetRelay>)(
+      resolveMovedRelay(url),
+      ...rest,
+    )) as typeof pool.getRelay
+}
 
 // NIP-42: some relays (real example found 2026-08-12 — a DM recipient's
 // own declared kind:10050 relay, wss://auth.nostr1.com) require signing
