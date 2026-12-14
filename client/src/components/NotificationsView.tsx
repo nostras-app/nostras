@@ -1,16 +1,17 @@
 import { zapInvoiceFromEvent, type NDKEvent } from '@nostr-dev-kit/ndk'
+import type { MouseEvent } from 'react'
 import { useProfile } from '../hooks/useProfile'
 import { useReferencedNote } from '../hooks/useReferencedNote'
 import { formatRelativeTime } from '../lib/time'
-import { viewProfile, viewGroup } from '../lib/navigation'
+import { viewProfile, viewGroup, viewNote } from '../lib/navigation'
 import { isSecureImageUrl } from '../lib/parseContent'
 import { getContentWarningReason } from '../lib/contentWarning'
 import { getSubject } from '../lib/subject'
-import { getReactedEventId } from '../lib/nip10'
+import { getReactedEventId, getReplyToEventId } from '../lib/nip10'
 import { NoteContent } from './NoteContent'
 import { NoteMenu } from './NoteMenu'
 import { EngagementBar } from './EngagementBar'
-import { FeedSkeleton } from './Feed'
+import { FeedSkeleton, ReplyContext } from './Feed'
 import { ReplyIcon, RepostIcon, HeartIcon, ZapIcon } from './icons'
 
 function describeNotification(event: NDKEvent) {
@@ -77,6 +78,21 @@ function NotificationItem({ event }: { event: NDKEvent }) {
   const reactedEventId = event.kind !== 1 && !isGroupMention ? getReactedEventId(event.tags) : undefined
   const reactedNote = useReferencedNote(reactedEventId)
   const targetNote = event.kind === 1 ? event : reactedNote
+  const replyToId = event.kind === 1 ? getReplyToEventId(event.tags) : undefined
+
+  // 2026-12-14 (MMO): a reply notification showed who and what, but not
+  // which post it answered, and nothing opened the post itself. The body
+  // and the time now open the note (the reply, or the note that was
+  // liked/reposted/zapped), and a reply gets the feed's "Replying to"
+  // line, which opens the parent. Clicks on links, mentions or media
+  // inside the content keep their own behaviour.
+  const openTarget = targetNote ? () => viewNote(targetNote) : undefined
+  const onBodyClick = (e: MouseEvent) => {
+    if (!openTarget) return
+    if ((e.target as HTMLElement).closest('a, button, video, audio, img, input, textarea')) return
+    if (window.getSelection()?.toString()) return
+    openTarget()
+  }
 
   return (
     <li className="feed-item">
@@ -99,10 +115,20 @@ function NotificationItem({ event }: { event: NDKEvent }) {
             <span className="feed-item-name">{label}</span>
           </button>
           <span className="notification-action">{action}</span>
-          {event.created_at && (
-            <span className="feed-item-time">{formatRelativeTime(event.created_at)}</span>
-          )}
+          {event.created_at &&
+            (openTarget ? (
+              <button type="button" className="feed-item-time notification-time-btn" onClick={openTarget} title="Open the note">
+                {formatRelativeTime(event.created_at)}
+              </button>
+            ) : (
+              <span className="feed-item-time">{formatRelativeTime(event.created_at)}</span>
+            ))}
         </div>
+        {replyToId && <ReplyContext replyToId={replyToId} />}
+        <div
+          className={openTarget ? 'notification-body notification-body-link' : 'notification-body'}
+          onClick={onBodyClick}
+        >
         {(event.kind === 1 || isGroupMention) && (
           <NoteContent
             content={event.content}
@@ -119,6 +145,7 @@ function NotificationItem({ event }: { event: NDKEvent }) {
             tags={reactedNote.tags}
           />
         )}
+        </div>
         {/* Real traceability gap reported by the user (2026-08-07): a
             notification's actor name wasn't even clickable, and there was
             no way to inspect who they actually are beyond the display

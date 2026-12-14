@@ -112,7 +112,19 @@ export function viewArticle(event: NDKEvent) {
 // shape as viewArticle. Closes a real, previously-documented gap:
 // deeplink.ts used to say "NOSTRAS has no dedicated single-note view to
 // redirect a plain nevent to" — this is that view.
+// Where the single-note view's back button returns to: the view the note
+// was opened from (notifications, search, bookmarks), not always Home.
+// Only views that need no target qualify: setActiveView clears targets,
+// so returning to someone else's profile or an article would show the
+// wrong thing.
+let noteBackView: View = 'home'
+export function getNoteBackView(): View {
+  return noteBackView
+}
+
 export function viewNote(event: NDKEvent) {
+  const hasTarget = Object.entries(state).some(([key, value]) => key !== 'view' && value !== null)
+  if (state.view !== 'note') noteBackView = hasTarget ? 'home' : state.view
   state = {
     view: 'note',
     profilePubkey: null,

@@ -9,7 +9,7 @@ import { useFollowSets } from '../hooks/useFollowSets'
 import { useMuteList } from '../hooks/useMuteList'
 import { useReferencedNote } from '../hooks/useReferencedNote'
 import { formatRelativeTime } from '../lib/time'
-import { viewProfile } from '../lib/navigation'
+import { viewProfile, viewNote } from '../lib/navigation'
 import { getReplyToEventId } from '../lib/nip10'
 import { isSecureImageUrl } from '../lib/parseContent'
 import { getContentWarningReason } from '../lib/contentWarning'
@@ -54,7 +54,10 @@ function shortenNostrRefs(text: string): string {
   })
 }
 
-function ReplyContext({ replyToId }: { replyToId: string }) {
+// The line opens the parent note itself (2026-12-14: from a reply
+// notification there was no way to reach the post being answered); the
+// author's profile is one click further, from that note.
+export function ReplyContext({ replyToId }: { replyToId: string }) {
   const parent = useReferencedNote(replyToId)
   const parentProfile = useProfile(parent?.pubkey)
 
@@ -79,7 +82,8 @@ function ReplyContext({ replyToId }: { replyToId: string }) {
     <button
       type="button"
       className="feed-item-reply-context feed-item-reply-context-btn"
-      onClick={() => viewProfile(parent.pubkey)}
+      onClick={() => viewNote(parent)}
+      title="Open the note being replied to"
     >
       <ReplyIcon />
       <span>

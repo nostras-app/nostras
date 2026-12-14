@@ -1,5 +1,5 @@
 import type { NDKEvent } from '@nostr-dev-kit/ndk'
-import { setActiveView } from '../lib/navigation'
+import { setActiveView, getNoteBackView } from '../lib/navigation'
 import { useReplies } from '../hooks/useReplies'
 import { ArrowLeftIcon } from './icons'
 import { FeedItem } from './Feed'
@@ -23,7 +23,7 @@ export function SingleNoteView({ event }: { event: NDKEvent }) {
 
   return (
     <div className="single-note-view">
-      <button type="button" className="dm-back-btn" onClick={() => setActiveView('home')} title="Back">
+      <button type="button" className="dm-back-btn" onClick={() => setActiveView(getNoteBackView())} title="Back">
         <ArrowLeftIcon />
       </button>
       <ul className="feed">

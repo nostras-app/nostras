@@ -1592,6 +1592,29 @@ a.profile-external-identity:hover {
   color: var(--text-muted);
 }
 
+/* Notifications: the time and the body open the note itself. */
+.notification-time-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.notification-time-btn:hover {
+  text-decoration: underline;
+  color: var(--text-h);
+}
+
+.notification-body {
+  min-width: 0;
+}
+
+.notification-body-link {
+  cursor: pointer;
+}
+
 .feed-item-reply-context {
   display: flex;
   align-items: center;
